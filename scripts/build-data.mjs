@@ -329,17 +329,56 @@ function muMatches(html, base) {
 
 function bbcMuMatches(html) {
   const doc = new JSDOM(html).window.document;
+  const out = [];
+  // 1) Try BBC __NEXT_DATA__ JSON first (clean, structured, never breaks on CSS changes)
+  const nextEl = doc.getElementById('__NEXT_DATA__');
+  if (nextEl && nextEl.textContent) {
+    try {
+      const jsonStr = nextEl.textContent;
+      // Walk all objects in __NEXT_DATA__ looking for event/match objects with home/away and startDate/startTime
+      const seenJson = new Set();
+      (function walkObj(v) {
+        if (!v || typeof v !== 'object') return;
+        if (Array.isArray(v)) { v.forEach(walkObj); return; }
+        const hObj = v.home || v.homeTeam || v.participantHome;
+        const aObj = v.away || v.awayTeam || v.participantAway;
+        const dtStr = v.startDateTime || v.startTime || v.date || v.utcDate;
+        if (hObj && aObj && typeof dtStr === 'string' && /^20\d{2}-\d{2}-\d{2}/.test(dtStr)) {
+          const hName = cleanTeam(typeof hObj === 'string' ? hObj : (hObj.fullName || hObj.name || hObj.shortName || ''));
+          const aName = cleanTeam(typeof aObj === 'string' ? aObj : (aObj.fullName || aObj.name || aObj.shortName || ''));
+          if (hName && aName && (hName === 'Man United' || aName === 'Man United')) {
+            const utc = new Date(dtStr.length === 10 ? dtStr + 'T15:00:00Z' : dtStr);
+            if (!isNaN(utc)) {
+              const hs = hObj.score ?? hObj.goals ?? v.homeScore;
+              const as = aObj.score ?? aObj.goals ?? v.awayScore;
+              const st = String(v.status || v.eventStatus || v.periodLabel || '');
+              const hasScore = hs != null && as != null && hs !== '' && as !== '' && !Number.isNaN(+hs) && !Number.isNaN(+as) && (/post|full|ft|fin|result|complete/i.test(st) || utc.getTime() < Date.now() - 3 * 3600e3);
+              const comp = (v.tournament && (v.tournament.name || v.tournament.disambiguatedName)) || (v.competition && v.competition.name) || 'Premier League';
+              const p = zparts(utc, 'Europe/London');
+              const time = `${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}`;
+              const key = ukDay(utc) + '|' + hName + '|' + aName;
+              if (!seenJson.has(key)) {
+                seenJson.add(key);
+                out.push({ day: ukDay(utc), home: hName, away: aName, hasScore, score: hasScore ? ['', String(+hs), String(+as)] : null, time, tv: '', comp: String(comp), ts: utc.getTime() });
+              }
+            }
+          }
+        }
+        for (const k of Object.keys(v)) walkObj(v[k]);
+      })(JSON.parse(jsonStr));
+      if (out.length) return out;
+    } catch {}
+  }
+
+  // 2) Fallback: parse visible text on BBC Sport scores-fixtures page
   doc.querySelectorAll('script,style,noscript').forEach((n) => n.remove());
   const text = doc.body.textContent.replace(/\s+/g, ' ');
-  const out = [];
-  // Matches date headings like "Sunday 13 December" or "Sun 13 Dec" followed by team names and scores/times
   const dateRe = /(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+(\d{1,2})(?:st|nd|rd|th)?\s+(January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?:\s+20\d{2})?/g;
   const heads = [...text.matchAll(dateRe)];
   heads.forEach((h, i) => {
     const chunk = text.slice(h.index + h[0].length, i + 1 < heads.length ? heads[i + 1].index : h.index + 600);
     const utc = parseDateYear(h[1], h[2]);
     const comp = KNOWN_COMPS.slice().sort((a, b) => b.length - a.length).find((c) => chunk.includes(c)) || 'Premier League';
-    // Look for "Team A 2 - 1 Team B" or "Team A 16:30 Team B" or "Team A versus Team B kick off 16:30"
     const resM = /([A-Z][A-Za-z .'-]{2,30}?)\s+(\d{1,2})\s*[-–]\s*(\d{1,2})\s+([A-Z][A-Za-z .'-]{2,30}?)(?=\s+(?:FT|Full time|Premier League|UEFA|FA Cup|Carabao|EFL|Aggregate|Match|$))/.exec(chunk);
     if (resM && (/Man Utd|Manchester United/i.test(resM[1]) || /Man Utd|Manchester United/i.test(resM[4]))) {
       out.push({ day: ukDay(utc), home: cleanTeam(resM[1]), away: cleanTeam(resM[4]), hasScore: true, score: [resM[0], resM[2], resM[3]], time: null, tv: '', comp, ts: utc.getTime() });
@@ -353,14 +392,42 @@ function bbcMuMatches(html) {
   return out;
 }
 
-await job('Man United via manutd.com & BBC', async () => {
+function skyMuMatches(html) {
+  const doc = new JSDOM(html).window.document;
+  doc.querySelectorAll('script,style,noscript').forEach((n) => n.remove());
+  const text = doc.body.textContent.replace(/\s+/g, ' ');
+  const out = [];
+  const dateRe = /(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\s+(\d{1,2})(?:st|nd|rd|th)?\s+(January|February|March|April|May|June|July|August|September|October|November|December)/g;
+  const heads = [...text.matchAll(dateRe)];
+  heads.forEach((h, i) => {
+    const chunk = text.slice(h.index + h[0].length, i + 1 < heads.length ? heads[i + 1].index : h.index + 500);
+    const utc = parseDateYear(h[1], h[2]);
+    const comp = KNOWN_COMPS.slice().sort((a, b) => b.length - a.length).find((c) => chunk.includes(c)) || 'Premier League';
+    const resM = /([A-Z][A-Za-z .'-]{2,30}?)\s+(\d{1,2})\s*[-–]\s*(\d{1,2})\s+([A-Z][A-Za-z .'-]{2,30}?)(?=\s+(?:FT|Full|Premier|UEFA|FA|Carabao|EFL|$))/.exec(chunk);
+    if (resM && (/Man Utd|Manchester United/i.test(resM[1]) || /Man Utd|Manchester United/i.test(resM[4]))) {
+      out.push({ day: ukDay(utc), home: cleanTeam(resM[1]), away: cleanTeam(resM[4]), hasScore: true, score: [resM[0], resM[2], resM[3]], time: null, tv: '', comp, ts: utc.getTime() });
+      return;
+    }
+    const fxM = /([A-Z][A-Za-z .'-]{2,30}?)\s+(\d{1,2}:\d{2})\s+([A-Z][A-Za-z .'-]{2,30}?)(?=\s+(?:Premier|UEFA|FA|Carabao|EFL|Sky|TNT|$))/.exec(chunk);
+    if (fxM && (/Man Utd|Manchester United/i.test(fxM[1]) || /Man Utd|Manchester United/i.test(fxM[3]))) {
+      out.push({ day: ukDay(utc), home: cleanTeam(fxM[1]), away: cleanTeam(fxM[3]), hasScore: false, score: null, time: fxM[2], tv: '', comp, ts: utc.getTime() });
+    }
+  });
+  return out;
+}
+
+await job('Man United via BBC, Sky & manutd.com', async () => {
   const now = new Date(), mk = (o) => { const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + o, 1)); return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0'); };
-  const [muPages, bbcHtml] = await Promise.all([
-    Promise.all([-1, 0, 1].map((o) => get('https://www.manutd.com/en/matches/mens-team/fixtures?month=' + mk(o)).then((h) => muMatches(h, 'https://www.manutd.com/'), () => []))),
+  const [bbcHtml, skyHtml, muPages] = await Promise.all([
     get('https://www.bbc.co.uk/sport/football/teams/manchester-united/scores-fixtures').catch(() => ''),
+    get('https://www.skysports.com/manchester-united-scores-fixtures').catch(() => ''),
+    Promise.all([0, 1].map((o) => get('https://www.manutd.com/en/matches/mens-team/fixtures?month=' + mk(o)).then((h) => muMatches(h, 'https://www.manutd.com/'), () => []))),
   ]);
-  const bbcList = bbcHtml ? bbcMuMatches(bbcHtml) : [];
-  const all = [...muPages.flat(), ...bbcList];
+  const all = [
+    ...(bbcHtml ? bbcMuMatches(bbcHtml) : []),
+    ...(skyHtml ? skyMuMatches(skyHtml) : []),
+    ...muPages.flat(),
+  ];
   const seen = new Set();
   const ms = all.filter((m) => {
     const k = m.day + '|' + m.home + '|' + m.away + '|' + (m.hasScore ? 'R' : 'F');
