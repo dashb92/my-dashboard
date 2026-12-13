@@ -1,0 +1,7 @@
+{
+  "name": "my-dashboard",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "node scripts/build-data.mjs", "check": "node scripts/check.mjs" },
+  "dependencies": { "jsdom": "^24.1.0" }
+}
