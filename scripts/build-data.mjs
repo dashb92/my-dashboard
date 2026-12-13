@@ -1,565 +1,244 @@
 // Fetches feeds, topic searches and score tables, and writes data.json for index.html.
-
 import { writeFile, mkdir } from 'node:fs/promises';
-
 import { JSDOM } from 'jsdom';
 
-
-
 const OUT = process.argv[2] || '_site/data.json';
-
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
 
-
-
 // Keep these in step with FEEDS in index.html.
-
 const FEEDS = [
-
-  'https://feeds.bbci.co.uk/news
-
-/world/rss.xml', 'https://feeds.skynews.com/feeds/rss/world.xml', 'https://www.theguardian.com/world/rss',
-
+  'https://feeds.bbci.co.uk/news/world/rss.xml', 'https://feeds.skynews.com/feeds/rss/world.xml', 'https://www.theguardian.com/world/rss',
   'https://feeds.bbci.co.uk/news/uk/rss.xml', 'https://feeds.bbci.co.uk/news/politics/rss.xml', 'https://feeds.skynews.com/feeds/rss/uk.xml',
-
   'https://feeds.skynews.com/feeds/rss/politics.xml', 'https://www.theguardian.com/politics/rss',
-
-  
-
-'https://feeds.bbci.co.uk/news/northern_ireland/rss.xml', 'https://www.theguardian.com/uk/northernireland/rss',
-
+  'https://feeds.bbci.co.uk/news/northern_ireland/rss.xml', 'https://www.theguardian.com/uk/northernireland/rss',
   'https://feeds.bbci.co.uk/news/world/europe/rss.xml', 'https://www.theguardian.com/world/ukraine/rss',
-
   'https://feeds.bbci.co.uk/news/world/us_and_canada/rss.xml', 'https://feeds.skynews.com/feeds/rss/us.xml', 'https://www.theguardian.com/us-news/rss',
-
-  'https://feeds.bbci.co.uk/sport/football/rss.xml', 
-
-'https://feeds.bbci.co.uk/sport/american-football/rss.xml',
-
+  'https://feeds.bbci.co.uk/sport/football/rss.xml', 'https://feeds.bbci.co.uk/sport/american-football/rss.xml',
   'https://feeds.bbci.co.uk/sport/rugby-union/rss.xml', 'https://feeds.bbci.co.uk/sport/boxing/rss.xml',
-
 ];
-
 // Topic searches (Google News RSS), keyed like Q in index.html.
-
 const TOPICS = {
-
   mu: 'Manchester United', lions: 'Detroit Lions', rugby: 'Ireland rugby team', box: 'boxing',
-
   ufc: 'UFC', fb: 'Premier League analysis', nfl: 'NFL analysis',
-
 };
-
 const ESPN = [
-
-  
-
-'https://www.espn.co.uk/football/team/results/_/id/360',
-
+  'https://www.espn.co.uk/football/team/results/_/id/360',
   'https://www.espn.co.uk/football/team/fixtures/_/id/360',
-
   'https://www.espn.co.uk/nfl/team/schedule/_/name/det',
-
   'https://www.espn.co.uk/rugby/results/_/team/3',
-
 ];
-
 const IRFU = 'https://www.irishrugby.ie/fixture/list/91';
 
-
-
 const log = (...a) => console.log(...a);
-
 async function get1(url) {
-
-  const r = await fetch(url, { 
-
-headers: { 'user-agent': UA, 'accept-language': 'en-GB,en;q=0.9', accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-
+  const r = await fetch(url, { headers: { 'user-agent': UA, 'accept-language': 'en-GB,en;q=0.9', accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
     cookie: 'edition=espn-uk; edition-view=espn-uk; region=gb; country=gb' }, signal: AbortSignal.timeout(25000) });
-
   if (!r.ok) throw new Error('HTTP ' + r.status);
-
   return r.text();
-
 }
-
 async function get(url) { try { return await get1(url); } catch (e) { await new Promise((r) => setTimeout(r, 2500)); return get1(url); } }
-
-const decode = (s) => s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, 
-
-'$1')
-
+const decode = (s) => s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
   .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(+d))
-
   .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
-
 const tag = (xml, t) => { const m = new RegExp('<' + t + '(?:\\s[^>]*)?>([\\s\\S]*?)</' + t + '>', 'i').exec(xml); return m ? decode(m[1]).trim() : ''; };
-
-function rssItems(xml) { return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].map((m) => 
-
-({
-
+function rssItems(xml) { return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].map((m) => ({
   title: tag(m[1], 'title'), link: tag(m[1], 'link'), date: tag(m[1], 'pubDate'),
-
   source: tag(m[1], 'source'),
-
 })); }
 
-
-
 // Same shape the page's feed parser reads: "## Title / Published: date · Link: url".
-
 const feedMd = (xml) => rssItems(xml).filter((i) => i.title && i.link && i.date)
-
   .map((i) => `## ${i.title.replace(/\s+/g, ' ')}\nPublished: ${i.date} · Link: ${i.link}\n`).join('\n');
 
-
-
-function searchItems(xml) 
-
-{
-
+function searchItems(xml) {
   return rssItems(xml).filter((i) => i.title && i.link).slice(0, 12).map((i) => {
-
     let t = i.title; if (i.source && t.endsWith(' - ' + i.source)) t = t.slice(0, -(i.source.length + 3));
-
     const d = new Date(i.date);
-
     return { url: i.link, title: t, publish_date: isNaN(d) ? '' : d.toISOString(), src: i.source || '' };
-
   });
-
 }
-
-
 
 // Tables become "| cell | cell |" rows with links kept as [text](absolute url), like the page expects.
-
 function cellMd(node, base) {
-
-  let out = 
-
-'';
-
+  let out = '';
   for (const n of node.childNodes) {
-
     if (n.nodeType === 3) out += n.textContent;
-
     else if (n.nodeType === 1) {
-
       if (n.tagName === 'A') {
-
         const txt = n.textContent.replace(/\s+/g, ' ').trim();
-
         let href = n.getAttribute('href') || ''; try { href = new URL(href, base).href; } catch { /* keep */ }
-
         out += txt ? `[${txt}](${href})` : '';
-
       } else if (!/^(SCRIPT|STYLE)$/.test(n.tagName)) out += cellMd(n, base);
-
     }
-
-  
-
-}
-
+  }
   return out.replace(/\s+/g, ' ').trim();
-
 }
-
 function tablesMd(html, base) {
-
   const doc = new JSDOM(html, { url: base }).window.document;
-
   const lines = [];
-
   for (const tr of doc.querySelectorAll('tr')) {
-
     const cells = [...tr.children].filter((c) => /^(TD|TH)$/.test(c.tagName)).map((c) => cellMd(c, base));
-
     if (cells.length) lines.push('|' + cells.join(' |') + ' |');
-
   }
-
   return lines.join('\n');
-
 }
-
-// One line per fixture: "[A vs 
-
-B](link) <the fixture's own text>".
-
+// One line per fixture: "[A vs B](link) <the fixture's own text>".
 function irfuLines(html, base) {
-
   const doc = new JSDOM(html, { url: base }).window.document, out = [], seen = new Set();
-
   for (const a of doc.querySelectorAll('a[href*="/fixture/view/"]')) {
-
     const title = a.textContent.replace(/\s+/g, ' ').trim(); if (!/ vs /.test(title)) continue;
-
     const href = new URL(a.getAttribute('href'), base).href; if (seen.has(href)) continue;
-
     let box = a;
-
-    while (box.parentElement && 
-
-!(/\d{2}\/\d{2}\/\d{4}/.test(box.textContent) && box.querySelectorAll('a[href*="/fixture/view/"]').length <= 2)) box = box.parentElement;
-
+    while (box.parentElement && !(/\d{2}\/\d{2}\/\d{4}/.test(box.textContent) && box.querySelectorAll('a[href*="/fixture/view/"]').length <= 2)) box = box.parentElement;
     if (!/\d{2}\/\d{2}\/\d{4}/.test(box.textContent)) continue;
-
     seen.add(href); out.push(`[${title}](${href}) ${box.textContent.replace(/\s+/g, ' ').trim()}`);
-
   }
-
   return out.join('\n');
-
 }
 
-
-
-const data = { built: new Date().toISOString(), fetch: {}, 
-
-search: {} };
-
+const data = { built: new Date().toISOString(), fetch: {}, search: {} };
 const fails = [];
-
 async function job(name, fn) { try { await fn(); log('ok  ', name); } catch (e) { fails.push(name); log('FAIL', name, '-', e.message); } }
 
-
-
 await Promise.all([
-
   ...FEEDS.map((u) => job(u, async () => { const md = feedMd(await get(u)); if (!md) throw new Error('no items'); data.fetch[u] = md; })),
-
   ...Object.entries(TOPICS).map(([k, q]) => job('search ' + k, async () => {
-
-    const u = 'https://news.google.com/rss/search?q=' + encodeURIComponent(q + ' when:3d') + 
-
-'&hl=en-GB&gl=GB&ceid=GB:en';
-
+    const u = 'https://news.google.com/rss/search?q=' + encodeURIComponent(q + ' when:3d') + '&hl=en-GB&gl=GB&ceid=GB:en';
     const items = searchItems(await get(u)); if (!items.length) throw new Error('no items'); data.search[k] = items;
-
   })),
-
   ...ESPN.map((u) => job(u, async () => { const md = tablesMd(await get(u), u); if (!md) throw new Error('no table rows'); data.fetch[u] = md; })),
-
   job(IRFU, async () => { const t = irfuLines(await get(IRFU), IRFU); if (!t) throw new Error('no fixtures found'); data.fetch[IRFU] = t; }),
-
 ]);
 
 
-
-
-
-// ---- Sources that avoid scraping. 
-
-They write the same row shapes the page already reads, under the ESPN keys. ----
-
+// ---- Sources that avoid scraping. They write the same row shapes the page already reads, under the ESPN keys. ----
 const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
 function zparts(date, tz) {
-
   const o = {}; for (const p of new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(date)) o[p.type] = +p.value;
-
   return o;
-
 }
-
-const ukDay = (d) => { const p = 
-
-zparts(d, 'Europe/London'); return `${WD[new Date(Date.UTC(p.year, p.month - 1, p.day)).getUTCDay()]}, ${p.day} ${MON[p.month - 1]}`; };
-
+const ukDay = (d) => { const p = zparts(d, 'Europe/London'); return `${WD[new Date(Date.UTC(p.year, p.month - 1, p.day)).getUTCDay()]}, ${p.day} ${MON[p.month - 1]}`; };
 const ukTime = (d) => { const p = zparts(d, 'Europe/London'); return `${p.hour % 12 || 12}:${String(p.minute).padStart(2, '0')} ${p.hour < 12 ? 'AM' : 'PM'}`; };
-
 function easternToUtc(day, time) { // nflverse kick-off times are US Eastern
-
   const [y, m, d] = day.split('-').map(Number), [H, M] = time.split(':').map(Number), want = Date.UTC(y, m - 1, d, H, M); let t = want;
-
-  for (let i = 0; i < 3; i++) { const p = zparts(new Date(t), 
-
-'America/New_York'); t += want - Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute); }
-
+  for (let i = 0; i < 3; i++) { const p = zparts(new Date(t), 'America/New_York'); t += want - Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute); }
   return new Date(t);
-
 }
-
 const csvLine = (l) => { const out = []; let cur = '', q = false; for (const ch of l) { if (ch === '"') q = !q; else if (ch === ',' && !q) { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out; };
-
-const NFL = { ARI: 'Arizona Cardinals', ATL: 'Atlanta Falcons', BAL: 'Baltimore Ravens', BUF: 'Buffalo Bills', CAR: 'Carolina Panthers', CHI: 'Chicago Bears', CIN: 'Cincinnati Bengals', CLE: 'Cleveland Browns', DAL: 'Dallas Cowboys', DEN: 'Denver Broncos', 
-
-DET: 'Detroit Lions', GB: 'Green Bay Packers', HOU: 'Houston Texans', IND: 'Indianapolis Colts', JAX: 'Jacksonville Jaguars', KC: 'Kansas City Chiefs', LA: 'Los Angeles Rams', LAR: 'Los Angeles Rams', LAC: 'Los Angeles Chargers', LV: 'Las Vegas Raiders', MIA: 'Miami Dolphins', MIN: 'Minnesota Vikings', NE: 'New England Patriots', NO: 'New Orleans Saints', NYG: 'New York Giants', NYJ: 'New York Jets', PHI: 'Philadelphia Eagles', PIT: 'Pittsburgh Steelers', SEA: 'Seattle Seahawks', SF: 'San Francisco 49ers', TB: 'Tampa Bay Buccaneers', TEN: 'Tennessee Titans', WAS: 'Washington Commanders' };
-
-const nflUrl = (ab) => 
-
-`https://www.espn.co.uk/nfl/team/_/name/${ab.toLowerCase()}/${NFL[ab].toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
-
-
+const NFL = { ARI: 'Arizona Cardinals', ATL: 'Atlanta Falcons', BAL: 'Baltimore Ravens', BUF: 'Buffalo Bills', CAR: 'Carolina Panthers', CHI: 'Chicago Bears', CIN: 'Cincinnati Bengals', CLE: 'Cleveland Browns', DAL: 'Dallas Cowboys', DEN: 'Denver Broncos', DET: 'Detroit Lions', GB: 'Green Bay Packers', HOU: 'Houston Texans', IND: 'Indianapolis Colts', JAX: 'Jacksonville Jaguars', KC: 'Kansas City Chiefs', LA: 'Los Angeles Rams', LAR: 'Los Angeles Rams', LAC: 'Los Angeles Chargers', LV: 'Las Vegas Raiders', MIA: 'Miami Dolphins', MIN: 'Minnesota Vikings', NE: 'New England Patriots', NO: 'New Orleans Saints', NYG: 'New York Giants', NYJ: 'New York Jets', PHI: 'Philadelphia Eagles', PIT: 'Pittsburgh Steelers', SEA: 'Seattle Seahawks', SF: 'San Francisco 49ers', TB: 'Tampa Bay Buccaneers', TEN: 'Tennessee Titans', WAS: 'Washington Commanders' };
+const nflUrl = (ab) => `https://www.espn.co.uk/nfl/team/_/name/${ab.toLowerCase()}/${NFL[ab].toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
 
 const YAHOO = 'https://sports.yahoo.com/nfl/teams/detroit/schedule/';
-
 const ABBR = { WSH: 'WAS', JAC: 'JAX', LAR: 'LA' };
-
 // Yahoo's Lions schedule: one list row per game, with the TV channel after the "View game" link.
-
 function yahooGames(html) {
-
   const doc = new JSDOM(html, { url: YAHOO }).window.document, out = [];
-
-  for (const a of 
-
-doc.querySelectorAll('a[href*="/nfl/"]')) {
-
+  for (const a of doc.querySelectorAll('a[href*="/nfl/"]')) {
     const m = /\/nfl\/[a-z0-9-]+-(\d{4})(\d{2})(\d{2})\d{3}\/?$/.exec(a.getAttribute('href') || ''); if (!m) continue;
-
     const t = a.textContent.replace(/\s+/g, ' ').trim(), sides = [...t.matchAll(/\b([A-Z]{2,3}) (\d+-\d+(?:-\d+)?)(?: (\d+))?(?= |$)/g)];
-
     if (sides.length < 2) continue;
-
     const row = a.closest('li') || a.parentElement, tvs = [];
-
-    (function walk(n) { for (const c of n.childNodes) { if (c === a) continue; if (c.nodeType === 3) { const x = c.textContent.replace(/\s+/g, ' 
-
-').trim(); if (x) tvs.push(x); } else if (c.nodeType === 1) walk(c); } })(row);
-
+    (function walk(n) { for (const c of n.childNodes) { if (c === a) continue; if (c.nodeType === 3) { const x = c.textContent.replace(/\s+/g, ' ').trim(); if (x) tvs.push(x); } else if (c.nodeType === 1) walk(c); } })(row);
     const tv = tvs.find((x) => !/^(View game|Win|Loss|Tie|Tickets.*|Buy tickets.*|BYE)$/i.test(x) && x.length < 30) || '';
-
     const ab = (x) => ABBR[x] || x;
-
     out.push({ day: `${m[1]}-${m[2]}-${m[3]}`, away: ab(sides[0][1]), home: ab(sides[1][1]), as: sides[0][3], hs: sides[1][3], tv });
-
   }
-
   return out;
-
 }
 
-
-
 await Promise.all([
-
-  // Lions: open nflverse schedule 
-
-file on GitHub (not scraped, not blocked from Actions).
-
+  // Lions: open nflverse schedule file on GitHub (not scraped, not blocked from Actions).
   job('Lions via nflverse', async () => {
-
     const yh = await get(YAHOO).then(yahooGames, () => []), tvBy = Object.fromEntries(yh.filter((x) => x.tv).map((x) => [x.day, x.tv]));
-
     const lines = (await get('https://raw.githubusercontent.com/nflverse/nfldata/master/data/games.csv')).split(/\r?\n/).filter(Boolean);
-
-    const h = csvLine(lines[0]), ix = (n) => h.indexOf(n); const need = ['season', 'game_type', 'week', 'gameday', 'gametime', 'away_team', 'away_score', 'home_team', 
-
-'home_score'];
-
+    const h = csvLine(lines[0]), ix = (n) => h.indexOf(n); const need = ['season', 'game_type', 'week', 'gameday', 'gametime', 'away_team', 'away_score', 'home_team', 'home_score'];
     if (need.some((n) => ix(n) < 0)) throw new Error('unexpected columns');
-
     let g = lines.slice(1).map(csvLine).filter((r) => r[ix('away_team')] === 'DET' || r[ix('home_team')] === 'DET');
-
     const season = Math.max(...g.map((r) => +r[ix('season')])); g = g.filter((r) => +r[ix('season')] === season).sort((a, b) => a[ix('gameday')].localeCompare(b[ix('gameday')]));
-
     if (!g.length) throw new Error('no Lions games');
-
-    let w = 0, l = 0, t = 0; const rows = 
-
-[];
-
+    let w = 0, l = 0, t = 0; const rows = [];
     for (const r of g) {
-
       const away = r[ix('away_team')] === 'DET', opp = away ? r[ix('home_team')] : r[ix('away_team')]; if (!NFL[opp]) continue;
-
       const gd = r[ix('gameday')], gt = r[ix('gametime')], when = /^\d{1,2}:\d{2}$/.test(gt) ? easternToUtc(gd, gt) : null;
-
       const dayCell = when ? ukDay(when) : ukDay(new Date(gd + 'T12:00:00Z')), name = NFL[opp].split(' ').slice(0, -1).join(' ') || NFL[opp];
-
-      const oppCell = `${away ? '@' : 'vs'} [${name}](${nflUrl(opp)})`, as = r[ix('away_score')], hs = 
-
-r[ix('home_score')];
-
+      const oppCell = `${away ? '@' : 'vs'} [${name}](${nflUrl(opp)})`, as = r[ix('away_score')], hs = r[ix('home_score')];
       if (/^\d+$/.test(as) && /^\d+$/.test(hs)) {
-
         const mine = +(away ? as : hs), theirs = +(away ? hs : as), res = mine > theirs ? 'W' : mine < theirs ? 'L' : 'T';
-
         if (r[ix('game_type')] === 'REG') { if (res === 'W') w++; else if (res === 'L') l++; else t++; }
-
         rows.push(`|${r[ix('week')]} |${dayCell} |${oppCell} |${res} [${res === 'L' ? theirs + '-' + mine : mine + '-' + theirs}](https://x) |${w}-${l}${t ? '-' + t : ''} |`);
-
-      } else rows.push(`|${r[ix('week')]} |${dayCell} |${oppCell} |[${when ? ukTime(when) : 'TBD'}](https://x) 
-
-| |${tvBy[gd] || ''} |`);
-
+      } else rows.push(`|${r[ix('week')]} |${dayCell} |${oppCell} |[${when ? ukTime(when) : 'TBD'}](https://x) | |${tvBy[gd] || ''} |`);
     }
-
     if (!rows.length) throw new Error('no rows'); data.fetch[ESPN[2]] = rows.join('\n') + '\n|Preseason';
-
   }),
-
   // Man United: football-data.org (needs the free FOOTBALL_DATA_TOKEN secret; without it the ESPN page is used).
-
   process.env.FOOTBALL_DATA_TOKEN ? job('Man United via football-data.org', async () => {
-
-    const api = async (st) => { const r = await fetch('https://api.football-data.org/v4/teams/66/matches?status=' + st, { headers: { 
-
-'X-Auth-Token': process.env.FOOTBALL_DATA_TOKEN }, signal: AbortSignal.timeout(25000) }); if (!r.ok) throw new Error('HTTP ' + r.status); return (await r.json()).matches || []; };
-
+    const api = async (st) => { const r = await fetch('https://api.football-data.org/v4/teams/66/matches?status=' + st, { headers: { 'X-Auth-Token': process.env.FOOTBALL_DATA_TOKEN }, signal: AbortSignal.timeout(25000) }); if (!r.ok) throw new Error('HTTP ' + r.status); return (await r.json()).matches || []; };
     const nm = (t) => String((t && (t.name || t.shortName)) || '').replace(/\s+(FC|AFC)$/, '');
-
     const done = await api('FINISHED'), todo = await api('SCHEDULED,TIMED');
-
     const res = done.filter((m) => m.score && m.score.fullTime && m.score.fullTime.home != null).slice(-8).map((m) => {
-
-      const d = new Date(m.utcDate), pen = m.score.penalties && 
-
-m.score.penalties.home != null ? ` ${m.score.winner === 'HOME_TEAM' ? nm(m.homeTeam) : nm(m.awayTeam)} win ${Math.max(m.score.penalties.home, m.score.penalties.away)}-${Math.min(m.score.penalties.home, m.score.penalties.away)} on penalties` : '';
-
+      const d = new Date(m.utcDate), pen = m.score.penalties && m.score.penalties.home != null ? ` ${m.score.winner === 'HOME_TEAM' ? nm(m.homeTeam) : nm(m.awayTeam)} win ${Math.max(m.score.penalties.home, m.score.penalties.away)}-${Math.min(m.score.penalties.home, m.score.penalties.away)} on penalties` : '';
       return `| ${ukDay(d)} | [${nm(m.homeTeam)}](https://x) | [${m.score.fullTime.home} - ${m.score.fullTime.away}](https://x)${pen} | [${nm(m.awayTeam)}](https://x) | [FT](https://x) | ${m.competition.name} |`;
-
-    
-
-});
-
+    });
     const fx = todo.slice(0, 8).map((m) => { const d = new Date(m.utcDate); return `| ${ukDay(d)} | [${nm(m.homeTeam)}](https://x) | [v](https://x) | [${nm(m.awayTeam)}](https://x) | [${m.status === 'TIMED' ? ukTime(d) : 'TBC'}](https://x) | ${m.competition.name} |`; });
-
     if (!res.length && !fx.length) throw new Error('no matches');
-
     data.fetch[ESPN[0]] = res.reverse().join('\n') || data.fetch[ESPN[0]] || ''; data.fetch[ESPN[1]] = fx.join('\n') || data.fetch[ESPN[1]] || '';
-
   }) : Promise.resolve(),
-
 ]);
-
-
-
 
 
 // ---- Man United: the club's own fixtures page (score, kick-off, TV channel). Overrides the other Man United sources when it parses. ----
-
 const KNOWN_COMPS = ['UEFA Champions League', 'UEFA Europa League', 'UEFA Conference League', 'UEFA Europa Conference League', 'Premier League', 'FA Cup', 'Carabao Cup', 'EFL Cup', 'Community Shield', 'FA Community Shield', 'Club Friendly', 'Friendly', 'Premier League Summer Series'];
-
 function muMatches(html, base) {
-
-  const doc = new JSDOM(html, { url: base }).window.document; 
-
-doc.querySelectorAll('script,style,noscript').forEach((n) => n.remove());
-
+  const doc = new JSDOM(html, { url: base }).window.document; doc.querySelectorAll('script,style,noscript').forEach((n) => n.remove());
   const toks = [];
-
   (function walk(n) { for (const c of n.childNodes) {
-
     if (c.nodeType === 3) { const t = c.textContent.replace(/\s+/g, ' ').trim(); if (t) toks.push(t); }
-
     else if (c.nodeType === 1) {
-
       const alt = (c.getAttribute('alt') || '').trim();
-
       if (c.tagName === 'IMG' && / crest$/i.test(alt)) toks.push('\u0001C ' + alt.replace(/ crest$/i, '') + '\u0002');
-
       else if (c.tagName === 'IMG' && / logo$/i.test(alt)) toks.push('\u0001T ' + alt.replace(/ logo$/i, '') + '\u0002');
-
-      else if (c.tagName === 'A' && 
-
-/\/matches\/mens-team\/[a-z0-9-]+-v-[a-z0-9-]+-\d{8}/.test(c.getAttribute('href') || '')) toks.push('\u0001M ' + c.getAttribute('href') + '\u0002');
-
+      else if (c.tagName === 'A' && /\/matches\/mens-team\/[a-z0-9-]+-v-[a-z0-9-]+-\d{8}/.test(c.getAttribute('href') || '')) toks.push('\u0001M ' + c.getAttribute('href') + '\u0002');
       walk(c);
-
     } } })(doc.body);
-
   const text = toks.join(' ');
-
   const heads = [...text.matchAll(/(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day (\d{1,2}) ([A-Z][a-z]+) - /g)];
-
   const out = [];
-
   heads.forEach((h, i) => {
-
     const body = text.slice(h.index + h[0].length, i + 1 < heads.length ? heads[i + 1].index : undefined);
-
-    const slug = /\u0001M 
-
-[^\u0002]*?\/([a-z0-9-]+)-(\d{8})(?:[?#][^\u0002]*)?\u0002/.exec(body); if (!slug) return;
-
+    const slug = /\u0001M [^\u0002]*?\/([a-z0-9-]+)-(\d{8})(?:[?#][^\u0002]*)?\u0002/.exec(body); if (!slug) return;
     const crests = [...body.matchAll(/\u0001C ([^\u0002]+)\u0002/g)].map((m) => m[1].trim().replace(/\s+(FC|AFC)$/, ''));
-
     const [home, away] = slug[1].split('-v-'); if (!away) return;
-
     const nice = (x) => x.replace(/^afc-/, '').replace(/-(a?fc)$/, '').split('-').map((w) => ({ rb: 'RB', psg: 'PSG', ac: 'AC', as: 'AS', sc: 'SC', cf: 'CF', and: 'and', of: 'of' }[w] || w[0].toUpperCase() + w.slice(1))).join(' ');
-
-    const comp = KNOWN_COMPS.slice().sort((a, b) 
-
-=> b.length - a.length).find((c) => body.startsWith(c)) || body.split(/\s+/).slice(0, 2).join(' ');
-
+    const comp = KNOWN_COMPS.slice().sort((a, b) => b.length - a.length).find((c) => body.startsWith(c)) || body.split(/\s+/).slice(0, 2).join(' ');
     const score = /(?:^|\s)(\d{1,2})\s*-\s*(\d{1,2})(?=\s)/.exec(body.replace(/\u0001[^\u0002]*\u0002/g, ' ')), time = /(?:^|\s)(\d{2}:\d{2})(?=\s|$)/.exec(body), tv = /\u0001T ([^\u0002]+)\u0002/.exec(body);
-
     const d = slug[2], utc = new Date(Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8), 12));
-
-    out.push({ day: ukDay(utc), home: crests[0] || nice(home), away: crests[1] || nice(away), hasScore: !!score && /\sFT\b|\bFT\b/.test(body), score, time: time && time[1], tv: tv && 
-
-tv[1].trim(), comp, ts: utc.getTime() });
-
+    out.push({ day: ukDay(utc), home: crests[0] || nice(home), away: crests[1] || nice(away), hasScore: !!score && /\sFT\b|\bFT\b/.test(body), score, time: time && time[1], tv: tv && tv[1].trim(), comp, ts: utc.getTime() });
   });
-
   return out;
-
 }
-
 await job('Man United via manutd.com', async () => {
-
   const now = new Date(), mk = (o) => { const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + o, 1)); return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0'); };
-
-  const pages = await Promise.all([-1, 0, 1].map((o) => get('https://www.manutd.com/en/matches/mens-team/fixtures?month=' + mk(o)).then((h) => muMatches(h, 
-
-'https://www.manutd.com/'), () => [])));
-
+  const pages = await Promise.all([-1, 0, 1].map((o) => get('https://www.manutd.com/en/matches/mens-team/fixtures?month=' + mk(o)).then((h) => muMatches(h, 'https://www.manutd.com/'), () => [])));
   const all = pages.flat(), seen = new Set(), ms = all.filter((m) => { const k = m.ts + m.home + m.away; if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => a.ts - b.ts);
-
   const res = ms.filter((m) => m.hasScore).slice(-6).map((m) => `| ${m.day} | [${m.home}](https://x) | [${m.score[1]} - ${m.score[2]}](https://x) | [${m.away}](https://x) | [FT](https://x) | ${m.comp} |`);
-
-  const fx = ms.filter((m) => !m.hasScore && m.ts >= Date.now() - 864e5).slice(0, 6).map((m) => { const [H, M] = (m.time || 
-
-'').split(':').map(Number);
-
+  const fx = ms.filter((m) => !m.hasScore && m.ts >= Date.now() - 864e5).slice(0, 6).map((m) => { const [H, M] = (m.time || '').split(':').map(Number);
     return `| ${m.day} | [${m.home}](https://x) | [v](https://x) | [${m.away}](https://x) | [${m.time ? (H % 12 || 12) + ':' + String(M).padStart(2, '0') + (H < 12 ? ' AM' : ' PM') : 'TBC'}](https://x) | ${m.comp} | ${m.tv || ''} |`; });
-
   if (!res.length && !fx.length) throw new Error('no matches found on page');
-
   if (res.length) data.fetch[ESPN[0]] = res.reverse().join('\n'); if (fx.length) data.fetch[ESPN[1]] = fx.join('\n');
-
 });
 
-
-
-const feedsOk = FEEDS.filter((u) => 
-
-data.fetch[u]).length;
-
+const feedsOk = FEEDS.filter((u) => data.fetch[u]).length;
 // A failed source keeps its last good copy from the live site, so one bad run never blanks a panel.
-
 data.stale = [];
-
 if (process.env.PREV_URL) {
-
   try {
-
     const prev = await (await fetch(process.env.PREV_URL + '?t=' + Date.now(), { signal: AbortSignal.timeout(15000) })).json();
-
     for (const u of [...FEEDS, ...ESPN, IRFU]) if (!data.fetch[u] && prev.fetch && prev.fetch[u]) { data.fetch[u] = prev.fetch[u]; data.stale.push(u); }
-
-    for (const k of Object.keys(TOPICS)) if 
-
-(!data.search[k] && prev.search && prev.search[k]) { data.search[k] = prev.search[k]; data.stale.push('search ' + k); }
-
+    for (const k of Object.keys(TOPICS)) if (!data.search[k] && prev.search && prev.search[k]) { data.search[k] = prev.search[k]; data.stale.push('search ' + k); }
     if (data.stale.length) log('kept previous copy of:', data.stale.join(', '));
-
   } catch (e) { log('no previous data.json to fall back on (' + e.message + ')'); }
-
 }
-
 if (feedsOk < 3) { console.error('Too few feeds loaded, keeping the previous deployment.'); process.exit(1); }
-
 await mkdir(OUT.replace(/[^/]+$/, '') || '.', { recursive: true });
-
-await writeFile(OUT, 
-
-JSON.stringify(data));
-
+await writeFile(OUT, JSON.stringify(data));
 log(`wrote ${OUT}: ${feedsOk}/${FEEDS.length} feeds, ${Object.keys(data.search).length}/${Object.keys(TOPICS).length} searches, ${fails.length} failures`);
