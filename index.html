@@ -638,26 +638,74 @@ async function top24Refresh(mcp,today,popPromise){
   }
 
   var popLower=popText.toLowerCase();
+  var stopWords={about:1,after:1,again:1,against:1,amid:1,among:1,another:1,around:1,because:1,before:1,being:1,between:1,could:1,during:1,first:1,found:1,from:1,given:1,going:1,have:1,into:1,latest:1,more:1,most:1,news:1,over:1,says:1,said:1,should:1,since:1,some:1,still:1,than:1,that:1,their:1,there:1,these:1,they:1,this:1,those:1,three:1,through:1,under:1,until:1,using:1,very:1,wants:1,were:1,what:1,when:1,where:1,which:1,while:1,with:1,would:1,years:1};
+  function keyWords(t){
+    return String(t||'').toLowerCase().split(/[^a-z0-9]+/).filter(function(w){return w.length>=4&&!stopWords[w]});
+  }
+  var allPool=[],seenPool={};
+  Object.keys(catLists).forEach(function(k){
+    (catLists[k]||[]).forEach(function(a){
+      if(a&&a.u&&!seenPool[a.u]){seenPool[a.u]=1;allPool.push({a:a,words:keyWords(a.t)});}
+    });
+  });
+  var impactRe=/\b(breaking|war|ceasefire|attack|strike|missile|nuclear|sanction|election|resign|prime minister|president|chancellor|budget|interest rate|inflation|recession|court|supreme court|verdict|guilty|charged|arrested|terror|emergency|crisis|deal|summit|treaty|nato|un|ukraine|russia|israel|gaza|iran|china|trump|starmer|stormont)\b/i;
   function scoreArt(a,idx){
-    var sc=100-idx*8;
-    var words=String(a.t||'').toLowerCase().split(/[^a-z0-9]+/).filter(function(w){return w.length>4});
+    var sc=40-idx*3;
+    var words=keyWords(a.t);
     var hits=0;
     words.forEach(function(w){if(popLower.indexOf(w)>=0)hits++;});
     if(words.length&&hits/words.length>=0.4)sc+=60;
+    // Multi-outlet coverage boost: stories covered by multiple distinct news outlets rank much higher
+    var outlets={};
+    if(a.s)outlets[a.s]=1;
+    if(words.length>=2){
+      allPool.forEach(function(other){
+        if(other.a.u===a.u||!other.a.s||outlets[other.a.s])return;
+        var overlap=0;
+        words.forEach(function(w){if(other.words.indexOf(w)>=0)overlap++;});
+        if(overlap>=2&&(overlap/Math.min(words.length,other.words.length)>=0.4))outlets[other.a.s]=1;
+      });
+    }
+    var outletCount=Object.keys(outlets).length;
+    if(outletCount>1)sc+=(outletCount-1)*35;
+    // Major news impact boost
+    var impactHits=(String(a.t||'').match(new RegExp(impactRe.source,'gi'))||[]).length;
+    sc+=Math.min(impactHits,3)*14;
+    // Gentle freshness bonus so breaking stories still surface without drowning out major ones
+    var ageHrs=a.ts?Math.max(0,(now-a.ts)/36e5):24;
+    if(ageHrs<=6)sc+=8;
+    else if(ageHrs<=12)sc+=4;
     return sc;
   }
+  function isSameStory(a,b){
+    var wa=keyWords(a.t),wb=keyWords(b.t);
+    if(wa.length<2||wb.length<2)return false;
+    var overlap=0;
+    wa.forEach(function(w){if(wb.indexOf(w)>=0)overlap++;});
+    return overlap>=2&&(overlap/Math.min(wa.length,wb.length)>=0.5);
+  }
   var fallbackTop={all:[],world:[],uk:[],ni:[],ukr:[],usa:[]};
-  var allScored=[],seenAll={};
+  var allScored=[];
   Object.keys(catLists).forEach(function(k){
-    var scored=(catLists[k]||[]).slice(0,8).map(function(a,i){return {a:a,sc:scoreArt(a,i)};});
+    var scored=(catLists[k]||[]).slice(0,12).map(function(a,i){return {a:a,sc:scoreArt(a,i)};});
     scored.sort(function(x,y){return y.sc-x.sc;});
-    fallbackTop[k]=scored.slice(0,4).map(function(x){return x.a;});
-    scored.slice(0,3).forEach(function(x){
-      if(x.a&&!seenAll[x.a.u]){seenAll[x.a.u]=1;allScored.push(x);}
+    var picked=[];
+    scored.forEach(function(x){
+      if(picked.length>=4)return;
+      if(!picked.some(function(p){return isSameStory(p,x.a)}))picked.push(x.a);
     });
+    fallbackTop[k]=picked;
+    scored.slice(0,5).forEach(function(x){allScored.push(x);});
   });
   allScored.sort(function(x,y){return y.sc-x.sc;});
-  fallbackTop.all=allScored.slice(0,6).map(function(x){return x.a;});
+  var pickedAll=[],seenAll={};
+  allScored.forEach(function(x){
+    if(pickedAll.length>=6||!x.a||seenAll[x.a.u])return;
+    if(pickedAll.some(function(p){return isSameStory(p,x.a)}))return;
+    seenAll[x.a.u]=1;
+    pickedAll.push(x.a);
+  });
+  fallbackTop.all=pickedAll;
   TOP_24H=fallbackTop;
   persistTop24();
   return 'ok';
