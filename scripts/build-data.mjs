@@ -83,16 +83,32 @@ function tablesMd(html, base) {
   }
   return lines.join('\n');
 }
-// One line per fixture: "[A vs B](link) <the fixture's own text>".
+// One line per fixture: "[A vs B](link) <time> <TV/comp> <DD/MM/YYYY> <venue>".
 function irfuLines(html, base) {
   const doc = new JSDOM(html, { url: base }).window.document, out = [], seen = new Set();
   for (const a of doc.querySelectorAll('a[href*="/fixture/view/"]')) {
     const title = a.textContent.replace(/\s+/g, ' ').trim(); if (!/ vs /.test(title)) continue;
     const href = new URL(a.getAttribute('href'), base).href; if (seen.has(href)) continue;
     let box = a;
-    while (box.parentElement && !(/\d{2}\/\d{2}\/\d{4}/.test(box.textContent) && box.querySelectorAll('a[href*="/fixture/view/"]').length <= 2)) box = box.parentElement;
-    if (!/\d{2}\/\d{2}\/\d{4}/.test(box.textContent)) continue;
-    seen.add(href); out.push(`[${title}](${href}) ${box.textContent.replace(/\s+/g, ' ').trim()}`);
+    while (box.parentElement && !(/\d{2}\/\d{2}\/\d{4}/.test(box.textContent) && box.querySelectorAll('a[href*="/fixture/view/"]').length === 1)) {
+      if (box.parentElement.querySelectorAll('a[href*="/fixture/view/"]').length > 1 && /\d{2}\/\d{2}\/\d{4}/.test(box.textContent)) break;
+      box = box.parentElement;
+    }
+    const raw = box.textContent.replace(/\s+/g, ' ').trim();
+    const dm = /(\d{2}\/\d{2}\/\d{4})/.exec(raw);
+    if (!dm) continue;
+    const tm = /(\d{2}:\d{2})/.exec(raw);
+    const time = tm ? tm[1] : '20:00';
+    const afterDate = raw.slice(dm.index + dm[0].length).replace(/Match Centre.*$/i, '').replace(/\s+/g, ' ').trim();
+    const venue = afterDate || 'Aviva Stadium';
+    // Six Nations UK/Ireland broadcast rights (ITV shows all England games in UK; BBC/ITV split others; RTÉ/Virgin Media in Ireland)
+    const isEng = /England/i.test(title);
+    const isSixNations = /Six Nations/i.test(raw) || /02\/2027|03\/2027/.test(dm[1]);
+    const tvLabel = isSixNations
+      ? (isEng ? 'Six Nations · ITV1 / ITVX (UK) · RTÉ / Virgin Media' : 'Six Nations · BBC / ITV (UK) · RTÉ / Virgin Media')
+      : 'RTÉ / Virgin Media';
+    seen.add(href);
+    out.push(`[${title}](${href}) ${time} ${tvLabel} ${dm[1]} ${venue}`);
   }
   return out.join('\n');
 }
@@ -196,11 +212,27 @@ async function fetchLionsUkTv() {
 }
 
 await Promise.all([
-  // Lions: open nflverse schedule file on GitHub (not scraped, not blocked from Actions).
+  // Lions: open nflverse schedule file on GitHub (UK kick-off times + US TV channels).
   job('Lions via nflverse', async () => {
-    const [yh, ukLionsTv] = await Promise.all([get(YAHOO).then(yahooGames, () => []), fetchLionsUkTv()]);
-    const tvBy = Object.fromEntries(yh.filter((x) => x.tv).map((x) => [x.day, x.tv + ' (US) / NFL Game Pass']));
-    Object.assign(tvBy, ukLionsTv);
+    const espnUsTv = async () => {
+      try {
+        const j = JSON.parse(await get('https://site.api.espn.com/apis/site/v2/sports/football/nfl/teams/det/schedule'));
+        const map = {};
+        for (const ev of (j.events || [])) {
+          const dt = new Date(ev.date);
+          if (isNaN(dt)) continue;
+          const p = zparts(dt, 'America/New_York');
+          const usDay = `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
+          const comp = ev.competitions && ev.competitions[0];
+          const bcast = (comp && comp.broadcasts) || [];
+          const names = bcast.flatMap((b) => b.names || (b.media && b.media.shortName ? [b.media.shortName] : [])).filter(Boolean);
+          if (names.length) map[usDay] = [...new Set(names)].join(' / ');
+        }
+        return map;
+      } catch { return {}; }
+    };
+    const [yh, apiTv] = await Promise.all([get(YAHOO).then(yahooGames, () => []), espnUsTv()]);
+    const tvBy = { ...apiTv, ...Object.fromEntries(yh.filter((x) => x.tv).map((x) => [x.day, x.tv])) };
     const lines = (await get('https://raw.githubusercontent.com/nflverse/nfldata/master/data/games.csv')).split(/\r?\n/).filter(Boolean);
     const h = csvLine(lines[0]), ix = (n) => h.indexOf(n); const need = ['season', 'game_type', 'week', 'gameday', 'gametime', 'away_team', 'away_score', 'home_team', 'home_score'];
     if (need.some((n) => ix(n) < 0)) throw new Error('unexpected columns');
@@ -217,7 +249,14 @@ await Promise.all([
         const mine = +(away ? as : hs), theirs = +(away ? hs : as), res = mine > theirs ? 'W' : mine < theirs ? 'L' : 'T';
         if (r[ix('game_type')] === 'REG') { if (res === 'W') w++; else if (res === 'L') l++; else t++; }
         rows.push(`|${r[ix('week')]} |${dayCell} |${oppCell} |${res} [${res === 'L' ? theirs + '-' + mine : mine + '-' + theirs}](https://x) |${w}-${l}${t ? '-' + t : ''} |`);
-      } else rows.push(`|${r[ix('week')]} |${dayCell} |${oppCell} |[${when ? ukTime(when) : 'TBD'}](https://x) | |${tvBy[gd] || ''} |`);
+      } else {
+        // Fallback US broadcast inference from kick-off slot if API/Yahoo doesn't list it yet
+        const [H, M] = (gt || '').split(':').map(Number);
+        const dow = new Date(gd + 'T12:00:00Z').getUTCDay();
+        const fallbackUsTv = dow === 4 ? 'Prime Video' : dow === 1 ? 'ESPN / ABC' : (H === 20 && M === 20) ? 'NBC / Peacock' : 'FOX / CBS';
+        const tvChan = tvBy[gd] || fallbackUsTv;
+        rows.push(`|${r[ix('week')]} |${dayCell} |${oppCell} |[${when ? ukTime(when) : 'TBD'}](https://x) | |${tvChan} |`);
+      }
     }
     if (!rows.length) throw new Error('no rows'); data.fetch[ESPN[2]] = rows.join('\n') + '\n|Preseason';
   }),
@@ -272,13 +311,14 @@ function isMu(name) {
   return /^(Man(chester)?\s*U(td|nited))$/i.test(cleanTeam(name));
 }
 
-// 0) live-footballontv.com/man-utd-on-tv.html (has exact UK kick-off times, fixtures, comps & TV channels)
+// 0) live-footballontv.com & wheresthematch.com (exact UK kick-off times, fixtures, comps & TV channels)
 async function liveFootballOnTvMu() {
+  const out = [];
+  // Source A: live-footballontv.com
   try {
     const html = await get('https://www.live-footballontv.com/man-utd-on-tv.html');
     const txt = new JSDOM(html).window.document.body.textContent.replace(/\s+/g, ' ');
-    const out = [];
-    const re = /(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\s+(\d{1,2})(?:st|nd|rd|th)?\s+([A-Z][a-z]+)\s+(\d{4})\s+(\d{2}:\d{2})\s+(.+?)\s+(Premier League|FA Cup|Carabao Cup|EFL Cup|UEFA Champions League|UEFA Europa League|UEFA Conference League|Friendly)(?:\s+(?:League Phase|Third Round|Fourth Round|Fifth Round|Quarter-Final|Semi-Final|Final))?\s+((?:Sky Sports|TNT Sports|BBC|ITV|Amazon Prime|Channel 4|MUTV|HBO Max)[^*]*?)(?=\s+(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\s+\d|\s+Man Utd|\s+When is|$)/g;
+    const re = /(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\s+(\d{1,2})(?:st|nd|rd|th)?\s+([A-Z][a-z]+)\s+(\d{4})\s+(\d{2}:\d{2})\s+(.+?)\s+(Premier League|FA Cup|Carabao Cup|EFL Cup|UEFA Champions League|UEFA Europa League|UEFA Conference League|Friendly)(?:\s+(?:League Phase|Third Round|Fourth Round|Fifth Round|Quarter-Final|Semi-Final|Final))?\s+((?:Sky Sports|TNT Sports|BBC|ITV|Amazon Prime|Channel 4|MUTV|HBO Max|Discovery\+)[^*]*?)(?=\s+(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\s+\d|\s+Man Utd|\s+When is|$)/g;
     let m;
     while ((m = re.exec(txt))) {
       const k = ukDateKey(m[1], m[2]);
@@ -288,7 +328,7 @@ async function liveFootballOnTvMu() {
       const h = cleanTeam(teams[0]), a = cleanTeam(teams[1]);
       if (!isMu(h) && !isMu(a)) continue;
       const chans = m[7]
-        .replace(/(Sky Sports|TNT Sports|HBO Max|BBC|ITV|Amazon Prime|MUTV)/g, ', $1')
+        .replace(/(Sky Sports|TNT Sports|HBO Max|BBC|ITV|Amazon Prime|MUTV|Discovery\+)/g, ', $1')
         .replace(/^,\s*/, '')
         .split(/,\s*/)
         .filter((v, i, arr) => v && arr.indexOf(v) === i && !/Ultra HDR|Ultimate|TBC/i.test(v));
@@ -306,8 +346,41 @@ async function liveFootballOnTvMu() {
         ts: utc.getTime(),
       });
     }
-    return out;
-  } catch { return []; }
+  } catch {}
+  // Source B: wheresthematch.com
+  try {
+    const html = await get('https://www.wheresthematch.com/Football/Manchester-United.asp');
+    const doc = new JSDOM(html).window.document;
+    for (const tr of doc.querySelectorAll('tr')) {
+      const rowTxt = tr.textContent.replace(/\s+/g, ' ').trim();
+      if (!/\bv\b/i.test(rowTxt)) continue;
+      const dm = /(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*\s+(\d{1,2})(?:st|nd|rd|th)?\s+([A-Z][a-z]+)(?:\s+(\d{4}))?/i.exec(rowTxt);
+      const tm = /(\d{2}:\d{2})/.exec(rowTxt);
+      if (!dm || !tm) continue;
+      const k = ukDateKey(dm[1], dm[2]);
+      if (!k) continue;
+      const teamM = /([A-Z][A-Za-z .'-]{2,28}?)\s+v\s+([A-Z][A-Za-z .'-]{2,28}?)(?=\s+(?:Premier League|FA Cup|Carabao|EFL|UEFA|Mon|Tue|Wed|Thu|Fri|Sat|Sun|\d{2}:\d{2}|$))/.exec(rowTxt);
+      if (!teamM) continue;
+      const h = cleanTeam(teamM[1]), a = cleanTeam(teamM[2]);
+      if (!isMu(h) && !isMu(a)) continue;
+      const imgs = [...tr.querySelectorAll('img[alt]')].map((i) => i.getAttribute('alt').trim()).filter((x) => /Sky|TNT|BBC|ITV|Amazon|Prime|MUTV|Discovery/i.test(x));
+      const comp = KNOWN_COMPS.find((c) => rowTxt.includes(c)) || 'Premier League';
+      const utc = new Date(`${k}T${tm[1]}:00Z`);
+      if (isNaN(utc)) continue;
+      out.push({
+        day: ukDay(utc),
+        home: h,
+        away: a,
+        hasScore: false,
+        score: null,
+        time: tm[1],
+        tv: [...new Set(imgs)].slice(0, 2).join(' / '),
+        comp,
+        ts: utc.getTime(),
+      });
+    }
+  } catch {}
+  return out;
 }
 
 // 1) openfootball/football.json on GitHub (never blocks GitHub Actions)
@@ -329,8 +402,8 @@ async function openFootballMu() {
         if (!isMu(h) && !isMu(a)) continue;
         const dStr = String(m.date || '');
         if (!/^20\d{2}-\d{2}-\d{2}$/.test(dStr)) continue;
-        const tStr = /^\d{1,2}:\d{2}$/.test(String(m.time || '')) ? String(m.time) : '15:00';
-        const utc = new Date(`${dStr}T${tStr.padStart(5, '0')}:00Z`);
+        const rawTime = /^\d{1,2}:\d{2}$/.test(String(m.time || '')) ? String(m.time).padStart(5, '0') : '';
+        const utc = new Date(`${dStr}T${rawTime || '15:00'}:00Z`);
         const sc = (m.score && Array.isArray(m.score.ft)) ? m.score.ft : (Array.isArray(m.ft) ? m.ft : null);
         const hasScore = Array.isArray(sc) && sc.length >= 2 && sc[0] != null && sc[1] != null;
         out.push({
@@ -339,7 +412,7 @@ async function openFootballMu() {
           away: a,
           hasScore,
           score: hasScore ? ['', String(sc[0]), String(sc[1])] : null,
-          time: /^\d{1,2}:\d{2}$/.test(String(m.time || '')) ? String(m.time).padStart(5, '0') : '',
+          time: rawTime,
           tv: '',
           comp: defaultComp,
           ts: utc.getTime(),
@@ -437,9 +510,12 @@ await job('Man United schedule & results', async () => {
   const bbcList = bbcHtml ? bbcMuMatches(bbcHtml) : [];
   // Prefer liveFootballOnTv / BBC / fixturedownload (exact kick-off times & TV) over openfootball
   const all = [...tvList, ...bbcList, ...fdList, ...ofList];
+  // Deduplicate upcoming fixtures by matchup (home|away) so rescheduled TV dates overwrite placeholder Saturday 15:00 slots
   const seen = new Set();
   const ms = all.filter((m) => {
-    const k = m.day + '|' + m.home + '|' + m.away + '|' + (m.hasScore ? 'R' : 'F');
+    const k = m.hasScore
+      ? ('R|' + m.day + '|' + m.home + '|' + m.away)
+      : ('F|' + m.home + '|' + m.away);
     if (seen.has(k)) return false;
     seen.add(k);
     return true;
