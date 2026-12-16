@@ -178,7 +178,7 @@ var SUBS=[
   {sub:"nfl",cat:"Sport",desc:"NFL news, highlights, and league-wide discussion"}
 ];
 var REDDIT_MODE='day';
-var STORE_VER='v22.0';
+var STORE_VER='v23.0';
 var store={
   get:function(k,fb){try{var raw=localStorage.getItem(k);if(!raw)return fb;var parsed=JSON.parse(raw);if(parsed&&parsed.v===STORE_VER)return parsed.d;return fb;}catch(e){return fb;}},
   set:function(k,d){try{localStorage.setItem(k,JSON.stringify({v:STORE_VER,t:Date.now(),d:d}));}catch(e){}},
@@ -301,8 +301,20 @@ summary:function(){
 },
 news:function(){return toolbarHtml('Filter news headlines or outlets…')+'<p class="note">Showing stories published in the last 24 hours.</p><h2>World</h2>'+cards(world,true)+'<h2>UK</h2>'+cards(uk,true)+'<h2>Northern Ireland</h2>'+cards(ni,true)+'<h2>Ukraine</h2>'+cards(ukr,true)+'<h2>USA</h2>'+cards(usa,true)},
 sports:function(){
-function pn(l,t,x,c){return '<div class="panel"><h4>'+l+'</h4><b>'+t+'</b><p>'+x+'</p>'+(c?'<span class="chan">'+c+'</span>':'')+'</div>'}
-function blk(h,k,l,n,ar){var P=PANELS[k]||{},live={mu:1,lions:1,rugby:1}[k];return '<h2>'+h+'</h2>'+(live?'<div class="pair">'+(P.last?pn('Last result',esc(P.last.t),esc(P.last.x),''):l)+(P.next?pn('Next',esc(P.next.t),esc(P.next.x),esc(P.next.c)):n)+'</div><h3>Reading</h3>':'')+cards(R[k]||ar,false)}
+function tvOnly(s){
+  s=String(s||'').replace(/^.*?Broadcast on\s+/i,'').trim();
+  if(!s)return '';
+  var hits=s.match(/(?:Sky Sports Main Event|Sky Sports Premier League|Sky Sports Football|Sky Sports NFL|Sky Sports\+|Sky Sports|TNT Sports \d?|BBC(?: One| Two| iPlayer)?|ITVX|ITV\d?|Amazon Prime|Prime Video|RTÉ\d?|Virgin Media|Channel 4|Channel 5|MUTV|HBO Max|NBC|Peacock|ESPN|ABC|FOX|CBS|NFL Network)/gi);
+  if(hits&&hits.length){
+    var uniq=[];
+    hits.forEach(function(h){var clean=h.replace(/\s+/g,' ').trim();if(uniq.indexOf(clean)<0)uniq.push(clean);});
+    return uniq.slice(0,4).join(' / ');
+  }
+  if(/^(Premier League|NFL|Six Nations|FA Cup|Carabao Cup|EFL Cup|UEFA Champions League|UEFA Europa League)$/i.test(s)||/\d{1,2}:\d{2}|Stadium|Match Centre|Fri |Sat |Sun |Mon |Tue |Wed |Thu /i.test(s))return '';
+  return s.slice(0,50);
+}
+function pn(l,t,x,c){var pill=tvOnly(c);return '<div class="panel"><h4>'+l+'</h4><b>'+t+'</b><p>'+x+'</p>'+(pill?'<span class="chan">'+esc(pill)+'</span>':'')+'</div>'}
+function blk(h,k,l,n,ar){var P=PANELS[k]||{},live={mu:1,lions:1,rugby:1}[k];return '<h2>'+h+'</h2>'+(live?'<div class="pair">'+(P.last?pn('Last result',esc(P.last.t),esc(P.last.x),''):l)+(P.next?pn('Next',esc(P.next.t),esc(P.next.x),P.next.c):n)+'</div><h3>Reading</h3>':'')+cards(R[k]||ar,false)}
 return blk("Man United","mu",
 pn("Last result","Man United 3–1 Coventry City","Sat 5 Dec at Old Trafford. Pochettino’s first win in charge and United’s first league win since August, after protesters blocked the team bus and delayed kick-off by 95 minutes. Cunha scored twice and Fernandes once. Before that, a 2–1 loss at Newcastle on Wed 2 Dec."),
 pn("Next","Crystal Palace v Man United","Sun 13 Dec, 7:00pm GMT, Selhurst Park","TNT Sports 1 and HBO Max"),
