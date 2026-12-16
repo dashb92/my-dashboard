@@ -105,7 +105,7 @@ function irfuLines(html, base) {
     const isEng = /England/i.test(title);
     const isSixNations = /Six Nations/i.test(raw) || /02\/2027|03\/2027/.test(dm[1]);
     const tvLabel = isSixNations
-      ? (isEng ? 'Six Nations · ITV1 / ITVX (UK) · RTÉ / Virgin Media' : 'Six Nations · BBC / ITV (UK) · RTÉ / Virgin Media')
+      ? (isEng ? 'ITV1 / ITVX · RTÉ / Virgin Media' : 'BBC / ITV · RTÉ / Virgin Media')
       : 'RTÉ / Virgin Media';
     seen.add(href);
     out.push(`[${title}](${href}) ${time} ${tvLabel} ${dm[1]} ${venue}`);
@@ -185,6 +185,7 @@ async function fetchMuUkTv() {
       const k = ukDateKey(m[1], m[2]);
       if (!k) continue;
       const chans = m[6]
+        .replace(/^.*?Broadcast on\s+/i, '')
         .replace(/(Sky Sports|TNT Sports|HBO Max|BBC|ITV|Amazon Prime|MUTV)/g, ', $1')
         .replace(/^,\s*/, '')
         .split(/,\s*/)
@@ -328,6 +329,7 @@ async function liveFootballOnTvMu() {
       const h = cleanTeam(teams[0]), a = cleanTeam(teams[1]);
       if (!isMu(h) && !isMu(a)) continue;
       const chans = m[7]
+        .replace(/^.*?Broadcast on\s+/i, '')
         .replace(/(Sky Sports|TNT Sports|HBO Max|BBC|ITV|Amazon Prime|MUTV|Discovery\+)/g, ', $1')
         .replace(/^,\s*/, '')
         .split(/,\s*/)
