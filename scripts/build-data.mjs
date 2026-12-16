@@ -195,22 +195,6 @@ async function fetchMuUkTv() {
     return map;
   } catch { return {}; }
 }
-async function fetchLionsUkTv() {
-  try {
-    const html = await get('https://www.skysports.com/watch/nfl-on-sky');
-    const txt = new JSDOM(html).window.document.body.textContent.replace(/\s+/g, ' ');
-    const map = {};
-    const re = /(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+(\d{1,2})(?:st|nd|rd|th)?\s+([A-Z][a-z]+)[\s\S]{0,180}?Detroit Lions[\s\S]{0,180}?((?:Sky Sports Main Event|Sky Sports NFL|Sky Sports Mix|Sky Sports\+|Channel 5|ITV)[^©]*?)(?=\s+(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+\d|\s+Sky Sports Channel|$)/gi;
-    let m;
-    while ((m = re.exec(txt))) {
-      const k = ukDateKey(m[1], m[2]);
-      if (!k) continue;
-      const chans = [...new Set((m[3].match(/Sky Sports Main Event|Sky Sports NFL|Sky Sports Mix|Sky Sports\+|Channel 5|ITV\d?/g) || []))];
-      if (chans.length) map[k] = chans.join(' / ');
-    }
-    return map;
-  } catch { return {}; }
-}
 
 await Promise.all([
   // Lions: open nflverse schedule file on GitHub (UK kick-off times + US TV channels).
