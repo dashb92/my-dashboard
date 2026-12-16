@@ -534,7 +534,8 @@ async function scoresRefresh(mcp){
   function get(urls,objective,queries){var inp={urls:urls.map(bust),objective:objective,allow_live_fetch:true};if(queries)inp.search_queries=queries;
     return mcp.callTool('Parallel Search','web_fetch',inp,{cache:false}).then(function(r){r=pl(r);if(typeof r==='string'){try{r=JSON.parse(r)}catch(e){r=null}}return (r&&r.results)||[]})}
   function txt(l,re){return l.filter(function(x){return x&&re.test(String(x.url||''))}).map(function(x){return (x.excerpts||[]).join('\n')}).join('\n')}
-  function put(k,w,t,x,c){PANELS[k]=PANELS[k]||{};PANELS[k][w]={t:t.slice(0,90),x:x.slice(0,320),c:String(c||'').slice(0,60)};changed=true}
+  function cleanTvPill(s){s=String(s||'').replace(/^.*?Broadcast on\s+/i,'').trim();if(/^(Premier League|NFL|Six Nations|FA Cup|Carabao Cup|EFL Cup|UEFA Champions League)$/i.test(s)||/\d{2}:\d{2}|Stadium|Match Centre/i.test(s))return '';return s.slice(0,60)}
+  function put(k,w,t,x,c){PANELS[k]=PANELS[k]||{};PANELS[k][w]={t:t.slice(0,90),x:x.slice(0,320),c:cleanTvPill(c)};changed=true}
   function run(name,fn){return fn().then(function(c){if(c)n++;else failed.push(name)},function(){failed.push(name)})}
   function asc(a,b){return a.ts-b.ts}
   await Promise.all([
@@ -542,18 +543,18 @@ async function scoresRefresh(mcp){
     rs=fbRows(txt(l,/football\/team\/results/),true).map(function(r){return {r:r,ts:dmTs(r.d.day,r.d.mon,false)}}).sort(function(a,b){return b.ts-a.ts})[0],
     fx=fbRows(txt(l,/football\/team\/fixtures/),false).map(function(r){return {r:r,ts:dmTs(r.d.day,r.d.mon,true)}}).filter(function(o){return o.ts>=sod}).sort(asc)[0];
     if(rs){var r=rs.r;put('mu','last',fbTeam(r.home)+' '+r.hs+'–'+r.as+' '+fbTeam(r.away),dayLbl(rs.ts)+'. '+r.comp+', '+(r.home==='Manchester United'?'at home':'away')+'.'+(r.note?' '+r.note+'.':''),'');c++}
-    if(fx){var f=fx.r;put('mu','next',fbTeam(f.home)+' v '+fbTeam(f.away),dayLbl(fx.ts)+(f.time?', '+f.time+' UK time':'')+'. '+f.comp+'. '+(f.home==='Manchester United'?'Home match.':'Away match.'),f.tv||f.comp);c++}
+    if(fx){var f=fx.r;put('mu','next',fbTeam(f.home)+' v '+fbTeam(f.away),dayLbl(fx.ts)+(f.time?', '+f.time+' UK time':'')+'. '+f.comp+'. '+(f.home==='Manchester United'?'Home match.':'Away match.'),f.tv||'');c++}
     return c}),
   run('Detroit Lions',async function(){var l=await get(['https://www.espn.co.uk/nfl/team/schedule/_/name/det'],'Detroit Lions regular season schedule table: results with scores and upcoming games with kick-off times',['Detroit Lions schedule results W-L','Detroit Lions upcoming game time TV']),c=0,t=nflRows(txt(l,/nfl\/team\/schedule/)),
     r=t.res[t.res.length-1],nx=t.nxt.filter(function(o){return !o.d||dmTs(o.d.day,o.d.mon,true)>=sod})[0];
     if(r&&r.d){var ls=r.wl==='L'?r.b:r.a,os=r.wl==='L'?r.a:r.b;put('lions','last','Lions '+ls+'–'+os+' '+r.team,dayLbl(dmTs(r.d.day,r.d.mon,false))+'. '+(r.wl==='W'?'Win':r.wl==='L'?'Loss':'Tie')+(r.away?' away':' at home')+'.'+(r.rec?' Record '+r.rec.replace('-','–')+'.':''),'');c++}
-    if(nx){put('lions','next',nx.away?'Detroit Lions at '+nx.team:nx.team+' at Detroit Lions',nx.d?dayLbl(dmTs(nx.d.day,nx.d.mon,true))+(nx.time?', '+nx.time+' UK time':', time to be confirmed')+'.':'Date and time to be confirmed.',nx.tv||'NFL');c++}
+    if(nx){put('lions','next',nx.away?'Detroit Lions at '+nx.team:nx.team+' at Detroit Lions',nx.d?dayLbl(dmTs(nx.d.day,nx.d.mon,true))+(nx.time?', '+nx.time+' UK time':', time to be confirmed')+'.':'Date and time to be confirmed.',nx.tv||'');c++}
     return c}),
   run('Irish rugby',async function(){var l=await Promise.all([get(['https://www.espn.co.uk/rugby/results/_/team/3'],'Results table rows: date, teams, score, competition, venue').catch(function(){return []}),get(['https://www.irishrugby.ie/fixture/list/91'],'Ireland Men upcoming fixtures: teams, date, kick-off time, competition, venue').catch(function(){return []})]),c=0,
     rs=rugbyRows(txt(l[0],/rugby\/results/)).map(function(r){return {r:r,ts:dmTs(r.day,r.mon,false)}}).sort(function(a,b){return b.ts-a.ts})[0],
     fx=irfuRows(txt(l[1],/irishrugby/)).filter(function(o){return o.ts>=sod}).sort(asc)[0];
     if(rs){var r=rs.r;put('rugby','last',r.home+' '+r.hs+'–'+r.as+' '+r.away,dayLbl(rs.ts)+'. '+r.comp+(r.venue?', '+r.venue:'')+'.','');c++}
-    if(fx){put('rugby','next',fx.home+' v '+fx.away,dayLbl(fx.ts)+', '+fx.time+' UK time. '+fx.venue+'.',fx.comp);c++}
+    if(fx){put('rugby','next',fx.home+' v '+fx.away,dayLbl(fx.ts)+', '+fx.time+' UK time. Six Nations. '+fx.venue+'.',fx.comp);c++}
     return c})]);
   if(changed){store.set('dash_panels',PANELS);PT=(store.meta('dash_panels')||{}).t||Date.now()}
   return {n:n,failed:failed}}
