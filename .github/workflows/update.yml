@@ -40,8 +40,3 @@ jobs:
           path: _site
       - id: deployment
         uses: actions/deploy-pages@v4
-      # keeps the schedule switched on
-      - run: gh workflow enable update.yml || true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
