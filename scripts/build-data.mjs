@@ -541,6 +541,15 @@ if (process.env.PREV_URL) {
   } catch (e) { log('no previous data.json to fall back on (' + e.message + ')'); }
 }
 if (feedsOk < 3) { console.error('Too few feeds loaded, keeping the previous deployment.'); process.exit(1); }
+data.meta = {
+  built: data.built,
+  feedsOk,
+  feedsTotal: FEEDS.length,
+  searchesOk: Object.keys(data.search).length,
+  searchesTotal: Object.keys(TOPICS).length,
+  staleCount: data.stale.length,
+  stale: data.stale,
+};
 await mkdir(OUT.replace(/[^/]+$/, '') || '.', { recursive: true });
 await writeFile(OUT, JSON.stringify(data));
 log(`wrote ${OUT}: ${feedsOk}/${FEEDS.length} feeds, ${Object.keys(data.search).length}/${Object.keys(TOPICS).length} searches, ${fails.length} failures`);
