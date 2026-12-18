@@ -5,20 +5,18 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+
 permissions:
-  contents: read
-  pages: write
-  id-token: write
+  contents: write
   actions: write
+
 concurrency:
   group: pages-${{ github.ref }}
   cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -35,8 +33,29 @@ jobs:
       - run: node scripts/check.mjs _site/data.json
         continue-on-error: true
       - run: cp index.html styles.css app.js _site/
-      - uses: actions/upload-pages-artifact@v4
-        with:
-          path: _site
-      - id: deployment
-        uses: actions/deploy-pages@v4
+      - name: Publish _site to gh-pages
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          rm -rf /tmp/gh-pages-deploy
+          git clone --branch gh-pages --single-branch --depth 1 \
+            "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" /tmp/gh-pages-deploy 2>/dev/null || {
+            mkdir -p /tmp/gh-pages-deploy
+            git -C /tmp/gh-pages-deploy init -b gh-pages
+            git -C /tmp/gh-pages-deploy remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          }
+          find /tmp/gh-pages-deploy -maxdepth 1 ! -name '.git' ! -path '/tmp/gh-pages-deploy' -exec rm -rf {} +
+          cp -r _site/. /tmp/gh-pages-deploy/
+          git -C /tmp/gh-pages-deploy config user.name "github-actions[bot]"
+          git -C /tmp/gh-pages-deploy config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C /tmp/gh-pages-deploy add -A
+          if git -C /tmp/gh-pages-deploy diff --cached --quiet; then
+            echo "No site changes to publish."
+          else
+            git -C /tmp/gh-pages-deploy commit -m "Update dashboard"
+            git -C /tmp/gh-pages-deploy push -u origin gh-pages --force
+          fi
+      - run: gh workflow enable update.yml || true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
