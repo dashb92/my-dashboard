@@ -302,7 +302,7 @@ stoic:function(){
     chParas+
     (d.es?'<p class="stoic-source">'+esc(d.es)+'</p>':'')+
   '</div>';
-}},
+},
 news:function(){return toolbarHtml('Filter news headlines or outlets…')+'<p class="note">Showing stories published in the last 24 hours.</p><h2>World</h2>'+cards(world,true)+'<h2>UK</h2>'+cards(uk,true)+'<h2>Northern Ireland</h2>'+cards(ni,true)+'<h2>Ukraine</h2>'+cards(ukr,true)+'<h2>USA</h2>'+cards(usa,true)},
 sports:function(){
 function tvOnly(s){
