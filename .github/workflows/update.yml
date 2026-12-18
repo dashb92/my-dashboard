@@ -9,7 +9,6 @@ permissions:
   contents: read
   pages: write
   id-token: write
-  actions: write
 concurrency:
   group: pages-${{ github.ref }}
   cancel-in-progress: false
@@ -24,7 +23,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: npm install --no-audit --no-fund
+          cache: 'npm'
+      - run: npm ci --no-audit --no-fund
       - run: |
           export PREV_URL="https://$OWNER.github.io/$REPO/data.json"
           node scripts/build-data.mjs _site/data.json
@@ -33,15 +33,9 @@ jobs:
           OWNER: ${{ github.repository_owner }}
           REPO: ${{ github.event.repository.name }}
       - run: node scripts/check.mjs _site/data.json
-        continue-on-error: true
       - run: cp index.html styles.css app.js _site/
       - uses: actions/upload-pages-artifact@v4
         with:
           path: _site
       - id: deployment
         uses: actions/deploy-pages@v4
-      # keeps the schedule switched on
-      - run: gh workflow enable update.yml || true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
