@@ -35,7 +35,7 @@ jobs:
       - run: node scripts/check.mjs _site/data.json
         continue-on-error: true
       - run: cp index.html styles.css app.js _site/
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v4
         with:
           path: _site
       - id: deployment
