@@ -24,8 +24,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: 'npm'
-      - run: npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+      - run: npm install --no-audit --no-fund
       - run: |
           export PREV_URL="https://$OWNER.github.io/$REPO/data.json"
           node scripts/build-data.mjs _site/data.json
