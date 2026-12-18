@@ -35,6 +35,16 @@ var mcp={callTool:function(server,tool,input){return load().then(function(d){
 window.claude={use:function(n){return Promise.resolve(n==='mcp'?mcp:null)}};
 })();
 </script>
+<script>
+window.addEventListener('error',function(e){
+  var el=document.getElementById('stat');
+  if(el)el.textContent='JS ERROR: '+e.message+' @ '+e.lineno+':'+e.colno;
+});
+window.addEventListener('unhandledrejection',function(e){
+  var el=document.getElementById('stat');
+  if(el)el.textContent='PROMISE ERROR: '+((e.reason&&e.reason.message)||e.reason);
+});
+</script>
 <script src="app.js"></script>
 </body>
 </html>
