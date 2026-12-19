@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>My Dashboard</title>
+<meta name="theme-color" content="#f3f1ee" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121214" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="My Dashboard">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%231b1b1f'/%3E%3Ctext x='256' y='330' font-family='system-ui,-apple-system,sans-serif' font-size='240' font-weight='900' fill='%23f3f1ee' text-anchor='middle'%3EMD%3C/text%3E%3C/svg%3E">
+<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%231b1b1f'/%3E%3Ctext x='256' y='330' font-family='system-ui,-apple-system,sans-serif' font-size='240' font-weight='900' fill='%23f3f1ee' text-anchor='middle'%3EMD%3C/text%3E%3C/svg%3E">
+<link rel="manifest" href="data:application/manifest+json,%7B%22name%22%3A%22My%20Dashboard%22%2C%22short_name%22%3A%22Dashboard%22%2C%22start_url%22%3A%22https%3A%2F%2Fdashb92.github.io%2Fmy-dashboard%2F%22%2C%22scope%22%3A%22https%3A%2F%2Fdashb92.github.io%2Fmy-dashboard%2F%22%2C%22display%22%3A%22standalone%22%2C%22background_color%22%3A%22%23f3f1ee%22%2C%22theme_color%22%3A%22%231b1b1f%22%2C%22icons%22%3A%5B%7B%22src%22%3A%22data%3Aimage%2Fsvg%2Bxml%2C%253Csvg%2520xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%2520viewBox%3D%270%25200%2520512%2520512%27%253E%253Crect%2520width%3D%27512%27%2520height%3D%27512%27%2520rx%3D%27112%27%2520fill%3D%27%25231b1b1f%27%2F%253E%253Ctext%2520x%3D%27256%27%2520y%3D%27330%27%2520font-family%3D%27system-ui%2Csans-serif%27%2520font-size%3D%27240%27%2520font-weight%3D%27900%27%2520fill%3D%27%2523f3f1ee%27%2520text-anchor%3D%27middle%27%253EMD%253C%2Ftext%253E%253C%2Fsvg%253E%22%2C%22sizes%22%3A%22any%22%2C%22type%22%3A%22image%2Fsvg%2Bxml%22%7D%5D%7D">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800;900&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main>
+<div class="top"><div><h1>My Dashboard</h1><p class="date" id="date">Monday 7 December 2026</p></div></div>
+<p class="stat" id="stat" role="status" aria-live="polite">Showing the saved snapshot.</p>
+<div id="view"></div>
+<footer>Headlines come from BBC, Sky News and Guardian feeds and Google News topic searches. Scores and fixtures come from ESPN UK and the Irish rugby union. A scheduled job refreshes the data every 20 minutes; the page reads it when opened. Cached updates are stored locally in your browser. <button class="mbtn" id="resetCacheBtn" type="button">Reset saved cache</button></footer>
+</main>
+<nav role="tablist" id="nav"></nav>
+<script>
+/* Reads data.json, which the scheduled build writes. Nothing here needs Claude. */
+(function(){
+var p=null,data=null;
+function load(){return p||(p=fetch('data.json?t='+Math.floor(Date.now()/60000),{cache:'no-store'}).then(function(r){if(!r.ok)throw new Error('http');return r.json()}).then(function(d){data=d;window.__built=d.built;return d}).catch(function(){p=null;var e=new Error('data');e.code='data_unavailable';throw e}))}
+var mcp={callTool:function(server,tool,input){return load().then(function(d){
+ if(tool==='web_search')return {payload:{results:(d.search&&d.search[input.key])||[]}};
+ return {payload:{results:(input.urls||[]).map(function(u){var k=u.replace(/[?&]cb=\d+$/,''),t=d.fetch&&d.fetch[k];return {url:k,excerpts:t?[t]:[]}})}}})}};
+window.claude={use:function(n){return Promise.resolve(n==='mcp'?mcp:null)}};
+})();
+</script>
+<script>
+window.addEventListener('error',function(e){
+  var el=document.getElementById('stat');
+  if(el)el.textContent='JS ERROR: '+e.message+' @ '+e.lineno+':'+e.colno;
+});
+window.addEventListener('unhandledrejection',function(e){
+  var el=document.getElementById('stat');
+  if(el)el.textContent='PROMISE ERROR: '+((e.reason&&e.reason.message)||e.reason);
+});
+</script>
+<script src="app.js"></script>
+</body>
+</html>
