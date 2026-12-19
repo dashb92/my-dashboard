@@ -76,3 +76,6 @@ footer{margin-top:26px;color:var(--mute);font-size:.8rem}
 .stoic-checkin-label{display:inline-block;margin-bottom:6px;font-size:.72rem;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:var(--acc)}
 .stoic-evening-list{margin:8px 0 0;padding-left:18px;font-size:.91rem;line-height:1.5;color:var(--ink);opacity:.92}
 .stoic-evening-list li{margin-bottom:4px}
+.stoic-meta{margin:0 0 10px;font-weight:600}
+.stoic-panel p.stoic-excerpt{opacity:.85}
+.stoic-panel p.stoic-prompt{opacity:1}
