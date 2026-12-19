@@ -32,7 +32,7 @@ jobs:
           REPO: ${{ github.event.repository.name }}
       - run: node scripts/check.mjs _site/data.json
         continue-on-error: true
-      - run: cp index.html styles.css app.js _site/
+      - run: cp index.html styles.css app.js stoic.json _site/
       - name: Publish _site to gh-pages
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
