@@ -79,3 +79,4 @@ footer{margin-top:26px;color:var(--mute);font-size:.8rem}
 .stoic-meta{margin:0 0 10px;font-weight:600}
 .stoic-panel p.stoic-excerpt{opacity:.85}
 .stoic-panel p.stoic-prompt{opacity:1}
+.stoic-panel p.stoic-voice{font-style:italic;opacity:.8}
