@@ -235,23 +235,17 @@ function subLabel(mode){
   return 'Top (Last 24h)';
 }
 var STOIC_OFFSET = 0;
-var STOIC_DATA = null, STOIC_STATE = 'idle';
-// stoic.json holds one entry per day (quote, lesson, classics chapter). It loads the first time the Stoic tab opens.
-function stoicLoad(){
-  if(STOIC_STATE==='loading'||STOIC_STATE==='ready')return;
-  STOIC_STATE='loading';
-  fetch('stoic.json?d='+new Date().toISOString().slice(0,10)).then(function(r){if(!r.ok)throw new Error('http');return r.json();})
-    .then(function(d){if(!Array.isArray(d)||!d.length)throw new Error('empty');STOIC_DATA=d;STOIC_STATE='ready';})
-    .catch(function(){STOIC_STATE='error';})
+var STOIC_CACHE = {}, STOIC_STATE = {};
+// The readings live in one file per month (stoic-01.json ... stoic-12.json), loaded the first time a date in that month is shown.
+function stoicFile(m){return 'stoic-'+(m<10?'0':'')+m+'.json';}
+function stoicDate(){var t=new Date();return new Date(t.getFullYear(),t.getMonth(),t.getDate()+STOIC_OFFSET);}
+function stoicLoad(m){
+  if(STOIC_STATE[m]==='loading'||STOIC_STATE[m]==='ready')return;
+  STOIC_STATE[m]='loading';
+  fetch(stoicFile(m)+'?d='+new Date().toISOString().slice(0,10)).then(function(r){if(!r.ok)throw new Error('http');return r.json();})
+    .then(function(d){if(!Array.isArray(d)||!d.length)throw new Error('empty');STOIC_CACHE[m]=d;STOIC_STATE[m]='ready';})
+    .catch(function(){STOIC_STATE[m]='error';})
     .then(function(){if(location.hash.slice(1)==='stoic')show('stoic',true);});
-}
-
-
-function stoicDayIndex(){
-  var now=new Date(),n=STOIC_DATA.length;
-  var start=Date.UTC(now.getFullYear(),0,0),today=Date.UTC(now.getFullYear(),now.getMonth(),now.getDate());
-  var dayOfYear=Math.round((today-start)/DAY_MS);
-  return ((dayOfYear-1+STOIC_OFFSET)%n+n)%n;
 }
 var V={
 summary:function(){
@@ -284,15 +278,19 @@ summary:function(){
   return h;
 },
 stoic:function(){
-  if(STOIC_STATE==='error')return '<div class="stoic-panel"><h3>Daily Stoic</h3><p>The Stoic readings could not be loaded.</p><div class="stoic-actions"><button class="chip" id="stoicRetryBtn" type="button">Try again</button></div></div>';
-  if(!STOIC_DATA){stoicLoad();return '<div class="stoic-panel"><h3>Daily Stoic</h3><p>Loading today\u2019s reading\u2026</p></div>';}
-  var idx=stoicDayIndex(),d=STOIC_DATA[idx],n=STOIC_DATA.length;
-  var label='Day '+(idx+1)+' of '+n+(STOIC_OFFSET===0?' \u2022 Today\u2019s reading':'');
+  var dt=stoicDate(),m=dt.getMonth()+1,day=dt.getDate();
+  if(STOIC_STATE[m]==='error')return '<div class="stoic-panel"><h3>Daily Stoic</h3><p>The Stoic readings could not be loaded.</p><div class="stoic-actions"><button class="chip" id="stoicRetryBtn" type="button">Try again</button></div></div>';
+  var arr=STOIC_CACHE[m];
+  if(!arr){stoicLoad(m);return '<div class="stoic-panel"><h3>Daily Stoic</h3><p>Loading the reading\u2026</p></div>';}
+  var d=arr.filter(function(e){return e.d===day;})[0];
+  if(!d)return '<div class="stoic-panel"><h3>Daily Stoic</h3><p>No reading found for this date.</p></div>';
+  var label=dt.toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'})+(STOIC_OFFSET===0?' \u2022 Today\u2019s reading':'');
   function ps(t){return String(t||'').split(/\n\n+/).filter(Boolean);}
   var lesson=ps(d.l).map(function(p){
-    var m=/^(In its setting|Try this today): ([\s\S]*)$/.exec(p);
-    if(!m)return '<p>'+esc(p)+'</p>';
-    return m[1]==='Try this today'?'<p class="stoic-prompt"><strong>Try this today.</strong> '+esc(m[2])+'</p>':'<p class="stoic-excerpt"><strong>In its setting.</strong> '+esc(m[2])+'</p>';
+    var m=/^(The idea|In daily life|How the Stoics trained|Try this today|Tonight): ([\s\S]*)$/.exec(p);
+    if(!m)return '<p class="stoic-voice">'+esc(p)+'</p>';
+    if(m[1]==='Try this today'||m[1]==='Tonight')return '<p class="stoic-prompt"><strong>'+m[1]+'.</strong> '+esc(m[2])+'</p>';
+    return '<p><strong>'+m[1]+'.</strong> '+esc(m[2])+'</p>';
   }).join('');
   var chapter=ps(d.chBody).map(function(p){return '<p>'+esc(p)+'</p>';}).join('');
   var meta=[d.chRef,d.chMin?'about '+d.chMin+' min read':''].filter(Boolean).join(' \u00b7 ');
@@ -455,7 +453,7 @@ function bindViewEvents(){
   var snb=document.getElementById('stoicNextBtn');
   if(snb){snb.onclick=function(){STOIC_OFFSET++;show('stoic',true);};}
   var srb=document.getElementById('stoicRetryBtn');
-  if(srb){srb.onclick=function(){STOIC_STATE='idle';show('stoic',true);};}
+  if(srb){srb.onclick=function(){STOIC_STATE[stoicDate().getMonth()+1]='idle';show('stoic',true);};}
   var stb=document.getElementById('stoicTodayBtn');
   if(stb){stb.onclick=function(){STOIC_OFFSET=0;show('stoic',true);};}
 
