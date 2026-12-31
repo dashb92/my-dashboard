@@ -80,3 +80,22 @@ footer{margin-top:26px;color:var(--mute);font-size:.8rem}
 .stoic-panel p.stoic-excerpt{opacity:.85}
 .stoic-panel p.stoic-prompt{opacity:1}
 .stoic-panel p.stoic-voice{font-style:italic;opacity:.8}
+
+:root{--c-food:#0f766e}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--c-food:#5eead4}}
+:root[data-theme="dark"]{--c-food:#5eead4}
+@media (max-width:520px){nav button{font-size:.7rem;padding-left:2px;padding-right:2px}}
+.food-date{margin:0 0 4px;font-size:1.3rem;font-weight:800;letter-spacing:-.01em}
+.fnum{font-size:1.7rem;font-weight:800;letter-spacing:-.02em;line-height:1.1}.fnum small{font-size:.82rem;font-weight:600;color:var(--mute);letter-spacing:0}
+.fnum2{margin-top:14px}
+.fbar{height:9px;border-radius:5px;background:var(--line);overflow:hidden;margin:7px 0 4px}.fbar span{display:block;height:100%;background:var(--acc);border-radius:5px}.fbar.over span{background:var(--l)}
+.fsub{margin:2px 0 0!important;font-size:.8rem!important;color:var(--mute)!important;opacity:1!important}
+.fgroups{margin-top:12px;border-top:1px solid var(--line);padding-top:8px}.fgroups div{display:flex;justify-content:space-between;gap:10px;padding:3px 0;font-size:.86rem}.fgroups span{color:var(--mute)}
+.frow{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line)}.stoic-panel h3+.frow{border-top:0}
+.frow .fn{flex:1;font-size:.93rem;font-weight:600;line-height:1.3}.fm{display:block;font-size:.76rem;color:var(--mute);font-weight:500;margin-top:1px}
+.fstep{display:flex;align-items:center;gap:9px}.fstep b{min-width:18px;text-align:center}
+.fstep button{width:36px;height:36px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:1.15rem;font-weight:800;cursor:pointer}
+.fday{display:flex;align-items:center;gap:10px;width:100%;padding:8px 6px;border:0;border-top:1px solid var(--line);background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer;border-radius:8px}
+.stoic-panel h3+.fday{border-top:0}.fday.cur{background:var(--bg)}
+.fdn{flex:0 0 52px;font-size:.84rem;font-weight:700}.fday .fbar{flex:1;margin:0}.fdv{flex:0 0 auto;font-size:.78rem;color:var(--mute);min-width:96px;text-align:right}.fdv.none{flex:1;text-align:left;opacity:.7}
+.fgroups.wk{margin-top:6px}

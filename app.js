@@ -247,7 +247,134 @@ function stoicLoad(m){
     .catch(function(){STOIC_STATE[m]='error';})
     .then(function(){if(location.hash.slice(1)==='stoic')show('stoic',true);});
 }
+// ===== FOOD TRACKER =====
+var FOOD_KEY='dash_food_v1',FOOD_DATE=null;
+var FOOD_PLAN=[
+ {g:'Breakfast',items:[
+  {id:'weet',n:'3 Weetabix + 200ml milk',k:305,p:14},
+  {id:'eggs',n:'3 eggs + 2 granary toast',k:460,p:27}]},
+ {g:'Lunch',items:[
+  {id:'burger',n:'4oz beef burger, brioche bun + cheddar',k:485,p:32},
+  {id:'wrap',n:'Maryland chicken wrap + cheddar',k:535,p:38}]},
+ {g:'Dinner',items:[{id:'dinner',n:'Family dinner',k:650,p:40}]},
+ {g:'Shakes & snacks',items:[
+  {id:'shake',n:'Lean shake (milk, 30g whey, berries)',k:220,p:30,note:'plan says 200\u2013240 kcal, counted as 220'},
+  {id:'yogurt',n:'Loaded yogurt bowl (150g Greek yogurt, granola, jam, seeds)',k:350,p:20},
+  {id:'oreo',n:'Grenade Oreo bar',k:233,p:21},
+  {id:'cashew',n:'30g honey roasted cashews',k:175,p:5},
+  {id:'fruit',n:'225g strawberries & grapes',k:115,p:1}]}
+];
+var FOOD_TARGET={rest:{k:2250,p:175,label:'Non-gym day',range:'~2,250 kcal'},gym:{k:2600,p:180,label:'Gym day',range:'2,580\u20132,635 kcal'}};
+function foodLoad(){try{var r=localStorage.getItem(FOOD_KEY);var o=r?JSON.parse(r):null;return(o&&o.days)?o:{days:{}};}catch(e){return{days:{}};}}
+var FOOD=foodLoad();
+function foodSave(){try{localStorage.setItem(FOOD_KEY,JSON.stringify(FOOD));}catch(e){}}
+function ymd(d){return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);}
+function parseYmd(k){var p=k.split('-');return new Date(+p[0],+p[1]-1,+p[2]);}
+function foodKey(){return FOOD_DATE||ymd(new Date());}
+function foodGet(key){return FOOD.days[key]||{type:'rest',items:{},custom:[]};}
+function foodEnsure(key){if(!FOOD.days[key])FOOD.days[key]={type:'rest',items:{},custom:[]};return FOOD.days[key];}
+function foodSum(d){
+  var k=0,p=0,groups=[];
+  FOOD_PLAN.forEach(function(g){
+    var gk=0,gp=0;
+    g.items.forEach(function(it){var c=d.items[it.id]||0;gk+=c*it.k;gp+=c*it.p;});
+    groups.push({g:g.g,k:gk,p:gp});k+=gk;p+=gp;
+  });
+  var ok=0,op=0;(d.custom||[]).forEach(function(c){ok+=c.k;op+=c.p;});
+  if(ok||op||(d.custom||[]).length){groups.push({g:'Other',k:ok,p:op});k+=ok;p+=op;}
+  return{k:Math.round(k),p:Math.round(p),groups:groups};
+}
+function foodLogged(d){return foodSum(d).k>0;}
+function foodWeek(key){
+  var d=parseYmd(key),wd=(d.getDay()+6)%7,out=[];
+  for(var i=0;i<7;i++)out.push(ymd(new Date(d.getFullYear(),d.getMonth(),d.getDate()-wd+i)));
+  return out;
+}
+function nf(n){return Math.round(n).toLocaleString('en-GB');}
+function foodAct(a,v,x){
+  var key=foodKey();
+  if(a==='type'){foodEnsure(key).type=v;}
+  else if(a==='add'){var d=foodEnsure(key),c=Math.max(0,(d.items[v]||0)+x);if(c)d.items[v]=c;else delete d.items[v];}
+  else if(a==='nav'){if(+v===0)FOOD_DATE=null;else{var t=parseYmd(key);var n=ymd(new Date(t.getFullYear(),t.getMonth(),t.getDate()+(+v)));FOOD_DATE=(n===ymd(new Date()))?null:n;}}
+  else if(a==='day'){FOOD_DATE=(v===ymd(new Date()))?null:v;}
+  else if(a==='addc'){
+    var k=parseFloat(x.k),p=parseFloat(x.p);if(!(k>=0))return false;
+    foodEnsure(key).custom.push({n:(x.n||'').trim()||'Other food',k:Math.round(k),p:(p>=0)?Math.round(p):0});
+  }
+  else if(a==='del'){foodEnsure(key).custom.splice(+v,1);}
+  foodSave();return true;
+}
+function foodBackup(){
+  var j=JSON.stringify(FOOD);
+  try{navigator.clipboard.writeText(j).then(function(){alert('Backup copied. Paste it somewhere safe.');},function(){prompt('Copy your backup:',j);});}catch(e){prompt('Copy your backup:',j);}
+}
+function foodRestore(){
+  var s=prompt('Paste your backup here:');if(!s)return;
+  try{var o=JSON.parse(s);if(!o||!o.days)throw 0;Object.keys(o.days).forEach(function(k){FOOD.days[k]=o.days[k];});foodSave();show('food',true);}
+  catch(e){alert('That does not look like a valid backup.');}
+}
+function foodBind(){
+  Array.prototype.forEach.call(view.querySelectorAll('[data-food]'),function(el){
+    el.onclick=function(){
+      var a=el.getAttribute('data-food');
+      if(a==='backup')return foodBackup();
+      if(a==='restore')return foodRestore();
+      var ok;
+      if(a==='add')ok=foodAct('add',el.getAttribute('data-id'),+el.getAttribute('data-x'));
+      else if(a==='addc'){
+        var g=function(i){var e=document.getElementById(i);return e?e.value:'';};
+        ok=foodAct('addc',null,{n:g('foodName'),k:g('foodKcal'),p:g('foodProt')});
+        if(!ok){alert('Enter the calories for the food first.');return;}
+      }
+      else ok=foodAct(a,el.getAttribute('data-v'),0);
+      show('food',true);
+    };
+  });
+}
+function foodBar(val,target,cls){
+  var pct=target?Math.min(100,Math.round(val/target*100)):0;
+  return '<div class="fbar'+(val>target?' over':'')+(cls?' '+cls:'')+'"><span style="width:'+pct+'%"></span></div>';
+}
+function foodView(){
+  var key=foodKey(),today=ymd(new Date()),d=foodGet(key),T=FOOD_TARGET[d.type],tot=foodSum(d);
+  var label=parseYmd(key).toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'})+(key===today?' \u2022 Today':'');
+  var h='<div class="stoic-quote-card"><p class="stoic-kicker">Food log</p><p class="food-date">'+esc(label)+'</p>'+
+   '<div class="stoic-actions"><button class="chip" data-food="nav" data-v="-1" type="button">Previous day</button><button class="chip" data-food="nav" data-v="1" type="button">Next day</button>'+(key!==today?'<button class="chip" data-food="nav" data-v="0" type="button">Today</button>':'')+'</div>'+
+   '<div class="stoic-actions"><button class="chip" data-food="type" data-v="rest" aria-pressed="'+(d.type==='rest')+'" type="button">Non-gym day</button><button class="chip" data-food="type" data-v="gym" aria-pressed="'+(d.type==='gym')+'" type="button">Gym day</button></div></div>';
+  var kl=T.k-tot.k,pl=T.p-tot.p;
+  h+='<div class="stoic-panel"><h3>Today\u2019s totals</h3>'+
+   '<div class="fnum">'+nf(tot.k)+' <small>/ '+nf(T.k)+' kcal</small></div>'+foodBar(tot.k,T.k)+'<p class="fsub">'+(kl>=0?nf(kl)+' kcal left':nf(-kl)+' kcal over')+' \u00b7 plan: '+T.range+'</p>'+
+   '<div class="fnum fnum2">'+nf(tot.p)+'g <small>/ '+T.p+'g protein</small></div>'+foodBar(tot.p,T.p,'fp')+'<p class="fsub">'+(pl>0?nf(pl)+'g to go':'Protein target reached')+'</p>'+
+   '<div class="fgroups">'+tot.groups.filter(function(g){return g.k>0||g.p>0;}).map(function(g){return '<div><span>'+esc(g.g)+'</span><b>'+nf(g.k)+' kcal \u00b7 '+nf(g.p)+'g P</b></div>';}).join('')+'</div></div>';
+  FOOD_PLAN.forEach(function(g){
+    h+='<div class="stoic-panel"><h3>'+esc(g.g)+'</h3>';
+    g.items.forEach(function(it){
+      var c=d.items[it.id]||0;
+      h+='<div class="frow"><div class="fn">'+esc(it.n)+'<span class="fm">'+it.k+' kcal \u00b7 '+it.p+'g P'+(it.note?' ('+esc(it.note)+')':'')+'</span></div>'+
+       '<div class="fstep"><button data-food="add" data-id="'+it.id+'" data-x="-1" aria-label="Remove one" type="button">\u2212</button><b>'+c+'</b><button data-food="add" data-id="'+it.id+'" data-x="1" aria-label="Add one" type="button">+</button></div></div>';
+    });
+    h+='</div>';
+  });
+  h+='<div class="stoic-panel"><h3>Other food</h3>';
+  (d.custom||[]).forEach(function(c,i){h+='<div class="frow"><div class="fn">'+esc(c.n)+'<span class="fm">'+c.k+' kcal \u00b7 '+c.p+'g P</span></div><div class="fstep"><button data-food="del" data-v="'+i+'" aria-label="Delete" type="button">\u00d7</button></div></div>';});
+  h+='<div class="prefs-row"><input id="foodName" placeholder="Food" maxlength="40"><input id="foodKcal" type="number" inputmode="numeric" placeholder="kcal"><input id="foodProt" type="number" inputmode="numeric" placeholder="protein g"><button class="chip" data-food="addc" type="button">Add</button></div></div>';
+  var wk=foodWeek(key),wk_k=0,wk_p=0,n=0;
+  h+='<div class="stoic-panel"><h3>This week (Mon\u2013Sun)</h3>';
+  wk.forEach(function(dk){
+    var dd=foodGet(dk),s=foodSum(dd),t=FOOD_TARGET[dd.type],on=foodLogged(dd);
+    if(on){wk_k+=s.k;wk_p+=s.p;n++;}
+    h+='<button class="fday'+(dk===key?' cur':'')+'" data-food="day" data-v="'+dk+'" type="button"><span class="fdn">'+parseYmd(dk).toLocaleDateString('en-GB',{weekday:'short',day:'numeric'})+'</span>'+
+     (on?foodBar(s.k,t.k)+'<span class="fdv">'+nf(s.k)+' kcal \u00b7 '+nf(s.p)+'g P</span>':'<span class="fdv none">not logged</span>')+'</button>';
+  });
+  h+='<div class="fgroups wk"><div><span>Week total</span><b>'+nf(wk_k)+' kcal \u00b7 '+nf(wk_p)+'g P</b></div>'+
+   '<div><span>Daily average ('+n+(n===1?' day':' days')+' logged)</span><b>'+(n?nf(wk_k/n)+' kcal \u00b7 '+nf(wk_p/n)+'g P':'\u2014')+'</b></div></div></div>';
+  h+='<div class="stoic-actions"><button class="chip" data-food="backup" type="button">Copy backup</button><button class="chip" data-food="restore" type="button">Restore backup</button></div>'+
+   '<p class="fsub">Your log is saved in this browser on this device. Use Copy backup to keep a safe copy or move it to another device.</p>';
+  return h;
+}
+// ===== END FOOD TRACKER =====
 var V={
+  food:function(){return foodView();},
 summary:function(){
   var now=Date.now();
   function topCards(list,fbList,n){
@@ -387,8 +514,8 @@ function persistArts(){
   store.set('dash_arts',{world:world,uk:uk,ni:ni,ukr:ukr,usa:usa,mu:R.mu,lions:R.lions,rugby:R.rugby,box:R.box,ufc:R.ufc,fb:R.fb,nfl:R.nfl});
 }
 
-var C={summary:"var(--c-sum)",stoic:"var(--c-stoic)",sports:"var(--c-sport)",sport:"var(--c-sport)",reddit:"var(--c-red)"};
-var names={summary:"Summary",stoic:"Daily Stoic",sports:"My Sports",sport:"Sport",reddit:"Reddit"};
+var C={summary:"var(--c-sum)",stoic:"var(--c-stoic)",food:"var(--c-food)",sports:"var(--c-sport)",sport:"var(--c-sport)",reddit:"var(--c-red)"};
+var names={summary:"Summary",stoic:"Daily Stoic",food:"Food",sports:"My Sports",sport:"Sport",reddit:"Reddit"};
 var nav=document.getElementById('nav'),view=document.getElementById('view');
 
 function bindViewEvents(){
@@ -470,6 +597,7 @@ function show(k,keep){
   Array.prototype.forEach.call(nav.children,function(b){b.setAttribute('aria-selected',b.dataset.k===k)});
   view.innerHTML=V[k]();
   bindViewEvents();
+  if(k==='food')foodBind();
 
   if(!keep)window.scrollTo(0,0);
 }
