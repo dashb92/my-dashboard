@@ -99,3 +99,4 @@ footer{margin-top:26px;color:var(--mute);font-size:.8rem}
 .stoic-panel h3+.fday{border-top:0}.fday.cur{background:var(--bg)}
 .fdn{flex:0 0 52px;font-size:.84rem;font-weight:700}.fday .fbar{flex:1;margin:0}.fdv{flex:0 0 auto;font-size:.78rem;color:var(--mute);min-width:96px;text-align:right}.fdv.none{flex:1;text-align:left;opacity:.7}
 .fgroups.wk{margin-top:6px}
+.fdi{flex:0 0 22px;text-align:center;font-size:.95rem;line-height:1}.chip:disabled{opacity:.4;cursor:default}

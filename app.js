@@ -262,14 +262,21 @@ var FOOD_PLAN=[
   {id:'yogurt',n:'Loaded yogurt bowl (150g Greek yogurt, granola, jam, seeds)',k:350,p:20},
   {id:'oreo',n:'Grenade Oreo bar',k:233,p:21},
   {id:'cashew',n:'30g honey roasted cashews',k:175,p:5},
-  {id:'fruit',n:'225g strawberries & grapes',k:115,p:1}]}
+  {id:'fruit',n:'225g strawberries & grapes',k:115,p:1},
+  {id:'coffee',n:'Coffee (1 Cafepod + 150g Oatly no sugars oat milk)',k:70,p:1.5},
+  {id:'muesli',n:'Lidl muesli bar',k:100,p:1.5}]}
 ];
-var FOOD_TARGET={rest:{k:2250,p:175,label:'Non-gym day',range:'~2,250 kcal'},gym:{k:2600,p:180,label:'Gym day',range:'2,580\u20132,635 kcal'}};
+var FOOD_TARGET={rest:{k:2250,p:175,label:'Non-gym day',range:'~2,250 kcal'},gym:{k:2600,p:180,label:'Gym day',range:'2,580\u20132,635 kcal'},run:{k:2700,p:180,label:'Run day',range:'~2,700 kcal'}};
+var FOOD_ICON={gym:'\uD83C\uDFCB\uFE0F',run:'\uD83C\uDFC3'};
 function foodLoad(){try{var r=localStorage.getItem(FOOD_KEY);var o=r?JSON.parse(r):null;return(o&&o.days)?o:{days:{}};}catch(e){return{days:{}};}}
 var FOOD=foodLoad();
+foodPrune();
 function foodSave(){try{localStorage.setItem(FOOD_KEY,JSON.stringify(FOOD));}catch(e){}}
 function ymd(d){return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);}
 function parseYmd(k){var p=k.split('-');return new Date(+p[0],+p[1]-1,+p[2]);}
+function foodMonday(){return foodWeek(ymd(new Date()))[0];}
+// Every Monday the previous weeks' data is cleared: anything dated before this week's Monday is removed.
+function foodPrune(){var m=foodMonday(),ch=false;Object.keys(FOOD.days).forEach(function(k){if(k<m){delete FOOD.days[k];ch=true;}});if(ch)foodSave();}
 function foodKey(){return FOOD_DATE||ymd(new Date());}
 function foodGet(key){return FOOD.days[key]||{type:'rest',items:{},custom:[]};}
 function foodEnsure(key){if(!FOOD.days[key])FOOD.days[key]={type:'rest',items:{},custom:[]};return FOOD.days[key];}
@@ -282,7 +289,7 @@ function foodSum(d){
   });
   var ok=0,op=0;(d.custom||[]).forEach(function(c){ok+=c.k;op+=c.p;});
   if(ok||op||(d.custom||[]).length){groups.push({g:'Other',k:ok,p:op});k+=ok;p+=op;}
-  return{k:Math.round(k),p:Math.round(p),groups:groups};
+  return{k:Math.round(k),p:Math.round(p*10)/10,groups:groups};
 }
 function foodLogged(d){return foodSum(d).k>0;}
 function foodWeek(key){
@@ -291,15 +298,16 @@ function foodWeek(key){
   return out;
 }
 function nf(n){return Math.round(n).toLocaleString('en-GB');}
+function np(n){n=Math.round(n*10)/10;return(n%1)?n.toFixed(1):String(Math.round(n));}
 function foodAct(a,v,x){
   var key=foodKey();
   if(a==='type'){foodEnsure(key).type=v;}
   else if(a==='add'){var d=foodEnsure(key),c=Math.max(0,(d.items[v]||0)+x);if(c)d.items[v]=c;else delete d.items[v];}
-  else if(a==='nav'){if(+v===0)FOOD_DATE=null;else{var t=parseYmd(key);var n=ymd(new Date(t.getFullYear(),t.getMonth(),t.getDate()+(+v)));FOOD_DATE=(n===ymd(new Date()))?null:n;}}
+  else if(a==='nav'){if(+v===0)FOOD_DATE=null;else{var t=parseYmd(key);var n=ymd(new Date(t.getFullYear(),t.getMonth(),t.getDate()+(+v)));if(n<foodMonday())return true;FOOD_DATE=(n===ymd(new Date()))?null:n;}}
   else if(a==='day'){FOOD_DATE=(v===ymd(new Date()))?null:v;}
   else if(a==='addc'){
     var k=parseFloat(x.k),p=parseFloat(x.p);if(!(k>=0))return false;
-    foodEnsure(key).custom.push({n:(x.n||'').trim()||'Other food',k:Math.round(k),p:(p>=0)?Math.round(p):0});
+    foodEnsure(key).custom.push({n:(x.n||'').trim()||'Other food',k:Math.round(k),p:(p>=0)?Math.round(p*10)/10:0});
   }
   else if(a==='del'){foodEnsure(key).custom.splice(+v,1);}
   foodSave();return true;
@@ -310,7 +318,7 @@ function foodBackup(){
 }
 function foodRestore(){
   var s=prompt('Paste your backup here:');if(!s)return;
-  try{var o=JSON.parse(s);if(!o||!o.days)throw 0;Object.keys(o.days).forEach(function(k){FOOD.days[k]=o.days[k];});foodSave();show('food',true);}
+  try{var o=JSON.parse(s);if(!o||!o.days)throw 0;Object.keys(o.days).forEach(function(k){FOOD.days[k]=o.days[k];});foodPrune();foodSave();show('food',true);}
   catch(e){alert('That does not look like a valid backup.');}
 }
 function foodBind(){
@@ -336,16 +344,17 @@ function foodBar(val,target,cls){
   return '<div class="fbar'+(val>target?' over':'')+(cls?' '+cls:'')+'"><span style="width:'+pct+'%"></span></div>';
 }
 function foodView(){
+  foodPrune();
   var key=foodKey(),today=ymd(new Date()),d=foodGet(key),T=FOOD_TARGET[d.type],tot=foodSum(d);
   var label=parseYmd(key).toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'})+(key===today?' \u2022 Today':'');
   var h='<div class="stoic-quote-card"><p class="stoic-kicker">Food log</p><p class="food-date">'+esc(label)+'</p>'+
-   '<div class="stoic-actions"><button class="chip" data-food="nav" data-v="-1" type="button">Previous day</button><button class="chip" data-food="nav" data-v="1" type="button">Next day</button>'+(key!==today?'<button class="chip" data-food="nav" data-v="0" type="button">Today</button>':'')+'</div>'+
-   '<div class="stoic-actions"><button class="chip" data-food="type" data-v="rest" aria-pressed="'+(d.type==='rest')+'" type="button">Non-gym day</button><button class="chip" data-food="type" data-v="gym" aria-pressed="'+(d.type==='gym')+'" type="button">Gym day</button></div></div>';
+   '<div class="stoic-actions"><button class="chip" data-food="nav" data-v="-1" type="button"'+(key<=foodMonday()?' disabled':'')+'>Previous day</button><button class="chip" data-food="nav" data-v="1" type="button">Next day</button>'+(key!==today?'<button class="chip" data-food="nav" data-v="0" type="button">Today</button>':'')+'</div>'+
+   '<div class="stoic-actions"><button class="chip" data-food="type" data-v="rest" aria-pressed="'+(d.type==='rest')+'" type="button">Non-gym day</button><button class="chip" data-food="type" data-v="gym" aria-pressed="'+(d.type==='gym')+'" type="button">Gym day</button><button class="chip" data-food="type" data-v="run" aria-pressed="'+(d.type==='run')+'" type="button">Run day</button></div></div>';
   var kl=T.k-tot.k,pl=T.p-tot.p;
   h+='<div class="stoic-panel"><h3>Today\u2019s totals</h3>'+
    '<div class="fnum">'+nf(tot.k)+' <small>/ '+nf(T.k)+' kcal</small></div>'+foodBar(tot.k,T.k)+'<p class="fsub">'+(kl>=0?nf(kl)+' kcal left':nf(-kl)+' kcal over')+' \u00b7 plan: '+T.range+'</p>'+
-   '<div class="fnum fnum2">'+nf(tot.p)+'g <small>/ '+T.p+'g protein</small></div>'+foodBar(tot.p,T.p,'fp')+'<p class="fsub">'+(pl>0?nf(pl)+'g to go':'Protein target reached')+'</p>'+
-   '<div class="fgroups">'+tot.groups.filter(function(g){return g.k>0||g.p>0;}).map(function(g){return '<div><span>'+esc(g.g)+'</span><b>'+nf(g.k)+' kcal \u00b7 '+nf(g.p)+'g P</b></div>';}).join('')+'</div></div>';
+   '<div class="fnum fnum2">'+np(tot.p)+'g <small>/ '+T.p+'g protein</small></div>'+foodBar(tot.p,T.p,'fp')+'<p class="fsub">'+(pl>0?np(pl)+'g to go':'Protein target reached')+'</p>'+
+   '<div class="fgroups">'+tot.groups.filter(function(g){return g.k>0||g.p>0;}).map(function(g){return '<div><span>'+esc(g.g)+'</span><b>'+nf(g.k)+' kcal \u00b7 '+np(g.p)+'g P</b></div>';}).join('')+'</div></div>';
   FOOD_PLAN.forEach(function(g){
     h+='<div class="stoic-panel"><h3>'+esc(g.g)+'</h3>';
     g.items.forEach(function(it){
@@ -363,13 +372,13 @@ function foodView(){
   wk.forEach(function(dk){
     var dd=foodGet(dk),s=foodSum(dd),t=FOOD_TARGET[dd.type],on=foodLogged(dd);
     if(on){wk_k+=s.k;wk_p+=s.p;n++;}
-    h+='<button class="fday'+(dk===key?' cur':'')+'" data-food="day" data-v="'+dk+'" type="button"><span class="fdn">'+parseYmd(dk).toLocaleDateString('en-GB',{weekday:'short',day:'numeric'})+'</span>'+
-     (on?foodBar(s.k,t.k)+'<span class="fdv">'+nf(s.k)+' kcal \u00b7 '+nf(s.p)+'g P</span>':'<span class="fdv none">not logged</span>')+'</button>';
+    h+='<button class="fday'+(dk===key?' cur':'')+'" data-food="day" data-v="'+dk+'" type="button"><span class="fdn">'+parseYmd(dk).toLocaleDateString('en-GB',{weekday:'short',day:'numeric'})+'</span><span class="fdi"'+(FOOD_ICON[dd.type]?' title="'+t.label+'" aria-label="'+t.label+'">'+FOOD_ICON[dd.type]:'>')+'</span>'+
+     (on?foodBar(s.k,t.k)+'<span class="fdv">'+nf(s.k)+' kcal \u00b7 '+np(s.p)+'g P</span>':'<span class="fdv none">not logged</span>')+'</button>';
   });
-  h+='<div class="fgroups wk"><div><span>Week total</span><b>'+nf(wk_k)+' kcal \u00b7 '+nf(wk_p)+'g P</b></div>'+
-   '<div><span>Daily average ('+n+(n===1?' day':' days')+' logged)</span><b>'+(n?nf(wk_k/n)+' kcal \u00b7 '+nf(wk_p/n)+'g P':'\u2014')+'</b></div></div></div>';
+  h+='<div class="fgroups wk"><div><span>Week total</span><b>'+nf(wk_k)+' kcal \u00b7 '+np(wk_p)+'g P</b></div>'+
+   '<div><span>Daily average ('+n+(n===1?' day':' days')+' logged)</span><b>'+(n?nf(wk_k/n)+' kcal \u00b7 '+np(wk_p/n)+'g P':'\u2014')+'</b></div></div></div>';
   h+='<div class="stoic-actions"><button class="chip" data-food="backup" type="button">Copy backup</button><button class="chip" data-food="restore" type="button">Restore backup</button></div>'+
-   '<p class="fsub">Your log is saved in this browser on this device. Use Copy backup to keep a safe copy or move it to another device.</p>';
+   '<p class="fsub">Your log is saved in this browser on this device. Each Monday the previous week is cleared automatically, so use Copy backup first if you want to keep a copy.</p>';
   return h;
 }
 // ===== END FOOD TRACKER =====
